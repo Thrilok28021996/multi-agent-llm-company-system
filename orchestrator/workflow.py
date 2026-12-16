@@ -1849,16 +1849,20 @@ class CompanyWorkflow:
             if cost_session:
                 self.state.artifacts["cost_summary"] = cost_session.to_dict()
 
-            result = self._get_workflow_result()
-            try:
-                self._persist_result(result)
-            except Exception as persist_err:
-                console.warning(f"Could not persist workflow result: {persist_err}")
+        # Build the final result after cleanup, outside the finally block.
+        # A return inside finally would silently discard any exception still
+        # propagating (e.g. a second Ctrl-C arriving during cleanup) and also
+        # overrode the results of the early-exit returns above.
+        result = self._get_workflow_result()
+        try:
+            self._persist_result(result)
+        except Exception as persist_err:
+            console.warning(f"Could not persist workflow result: {persist_err}")
 
-            if self.state.phase == WorkflowPhase.COMPLETED:
-                self._print_completion_summary(result)
+        if self.state.phase == WorkflowPhase.COMPLETED:
+            self._print_completion_summary(result)
 
-            return result
+        return result
 
     # ============================================================
     #  QUALITY GATES
@@ -2399,6 +2403,7 @@ class CompanyWorkflow:
 
     async def _run_code_execution(self) -> Dict[str, Any]:
         """Run generated code to catch runtime errors."""
+        import asyncio
         import os
         import subprocess
 
@@ -2444,7 +2449,8 @@ class CompanyWorkflow:
         # Step 2: Syntax check all files
         for py_file in py_files:
             try:
-                result = subprocess.run(
+                result = await asyncio.to_thread(
+                    subprocess.run,
                     ["python3", "-m", "py_compile", str(py_file)],
                     capture_output=True, text=True, timeout=10
                 )
@@ -2467,7 +2473,8 @@ class CompanyWorkflow:
         if req_file.exists():
             console.info("Installing dependencies from requirements.txt...")
             try:
-                result = subprocess.run(
+                result = await asyncio.to_thread(
+                    subprocess.run,
                     ["python3", "-m", "pip", "install", "-q",
                      "--target", str(project_path / ".deps"),
                      "-r", str(req_file)],
@@ -2545,7 +2552,8 @@ class CompanyWorkflow:
                 # Fallback to direct execution if sandbox fails
                 console.warning(f"Sandbox unavailable ({sandbox_err}), falling back to direct execution")
                 try:
-                    result = subprocess.run(
+                    result = await asyncio.to_thread(
+                        subprocess.run,
                         ["python3", "-c",
                          "import sys, importlib.util; "
                          "spec = importlib.util.spec_from_file_location('mod', sys.argv[1]); "
@@ -2572,7 +2580,9 @@ class CompanyWorkflow:
         detected_framework = test_runner.detect_framework(str(project_path))
         if detected_framework:
             console.info(f"Running tests with {detected_framework.value}...")
-            test_result = test_runner.run_tests(str(project_path), framework=detected_framework)
+            test_result = await asyncio.to_thread(
+                test_runner.run_tests, str(project_path), framework=detected_framework
+            )
             results["test_output"] = test_result.output + test_result.error_output
             results["test_details"] = {
                 "passed": test_result.passed,
@@ -2596,7 +2606,8 @@ class CompanyWorkflow:
             if test_files:
                 console.info(f"Running {len(test_files)} test files with pytest...")
                 try:
-                    result = subprocess.run(
+                    result = await asyncio.to_thread(
+                        subprocess.run,
                         ["python3", "-m", "pytest", "-x", "--tb=short", "-q",
                          str(project_path)],
                         capture_output=True, text=True, timeout=60,

@@ -163,7 +163,7 @@ class GitTools:
         args: List[str],
     ) -> subprocess.CompletedProcess[str]:
         """Run a git command asynchronously."""
-        loop = asyncio.get_event_loop()
+        loop = asyncio.get_running_loop()
         return await loop.run_in_executor(None, self._run_git, args)
 
     def is_repo(self) -> bool:

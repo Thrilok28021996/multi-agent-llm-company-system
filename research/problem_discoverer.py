@@ -981,22 +981,34 @@ Output ONLY the queries, one per line, no numbering or explanation."""
         query = " ".join(keywords)
         searcher = WebSearch()
 
-        # Run searches synchronously via the event loop
-        loop = asyncio.get_event_loop()
-
+        # Run the async searches from this sync method. When no loop is
+        # running we use a private loop; inside an async context we degrade
+        # to no results (driving the outer loop from sync code is not possible).
         try:
-            github_results = loop.run_until_complete(
-                searcher.search_github_repos(query, min_stars=100)
-            )
-        except RuntimeError:
-            # Already in an async context — use a helper
+            asyncio.get_running_loop()
             github_results = []
-        try:
-            pypi_results = loop.run_until_complete(
-                searcher.search_pypi(query, limit=5)
-            )
-        except RuntimeError:
             pypi_results = []
+        except RuntimeError:
+            loop = asyncio.new_event_loop()
+            try:
+                try:
+                    github_results = loop.run_until_complete(
+                        searcher.search_github_repos(query, min_stars=100)
+                    )
+                except RuntimeError:
+                    github_results = []
+                try:
+                    pypi_results = loop.run_until_complete(
+                        searcher.search_pypi(query, limit=5)
+                    )
+                except RuntimeError:
+                    pypi_results = []
+            finally:
+                try:
+                    loop.run_until_complete(loop.shutdown_asyncgens())
+                except Exception:
+                    pass  # best-effort cleanup; never mask the original error
+                loop.close()
 
         return self._score_solutions(keywords, github_results, pypi_results)
 

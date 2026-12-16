@@ -242,7 +242,7 @@ class InteractiveCodingSession:
         self.logger.info("Interactive session ended")
 
         summary = self.enhanced_session.get_conversation_summary()
-        console.info(f"\nSession Summary:")
+        console.info("\nSession Summary:")
         print(summary)
         if cost_session:
             console.info(f"  Tokens used: {cost_session.total_tokens:,}")
@@ -302,7 +302,7 @@ class InteractiveCodingSession:
             impl = result.output
             files_written = impl.get("files_written", [])
 
-            console.success(f"Implementation complete!")
+            console.success("Implementation complete!")
             console.info(f"Files modified: {len(files_written)}")
 
             for file_path in files_written:

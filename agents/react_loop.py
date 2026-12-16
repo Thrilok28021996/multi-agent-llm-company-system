@@ -156,11 +156,11 @@ class ToolExecutor:
             url = params.get("url", "")
             mode = params.get("extract_mode", "text")
             if hasattr(agent, 'web_fetch_async'):
-                content = await agent.web_fetch_async(url)
+                content = await agent.web_fetch_async(url, mode)
                 return str(content)[:3000]
             elif hasattr(agent, 'web_fetch'):
                 try:
-                    content = await asyncio.to_thread(agent.web_fetch, url)
+                    content = await asyncio.to_thread(agent.web_fetch, url, mode)
                     return str(content)[:3000]
                 except Exception as e:
                     return f"Web fetch error: {e}"

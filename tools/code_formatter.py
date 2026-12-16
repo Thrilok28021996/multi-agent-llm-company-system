@@ -356,7 +356,7 @@ class CodeFormatter:
             return FormatResult(
                 success=False,
                 files_formatted=[],
-                errors=[f"Formatter timed out"],
+                errors=["Formatter timed out"],
                 output="",
                 formatter=formatter.value
             )

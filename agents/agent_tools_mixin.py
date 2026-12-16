@@ -279,26 +279,26 @@ class AgentToolsMixin:
     async def web_fetch_async(
         self,
         url: str,
-        prompt: Optional[str] = None
+        extract_mode: str = "text"
     ) -> str:
         """
         Fetch content from a URL (async).
 
         Args:
             url: URL to fetch
-            prompt: Optional prompt for content extraction
+            extract_mode: Content extraction mode ("text", "markdown", or "raw")
 
         Returns:
             Fetched content
 
         Example:
             content = await agent.web_fetch_async("https://example.com")
-            data = await agent.web_fetch_async("https://api.github.com/users/octocat", "Extract user info")
+            data = await agent.web_fetch_async("https://api.github.com/users/octocat", "raw")
         """
         if not hasattr(self, 'tools'):
             raise AttributeError("Agent must have 'tools' attribute")
 
-        result = await self.tools.web_fetch.fetch(url, prompt)
+        result = await self.tools.web_fetch.fetch(url, extract_mode)
         if result.success:
             return result.data
         else:
@@ -307,14 +307,14 @@ class AgentToolsMixin:
     def web_fetch(
         self,
         url: str,
-        prompt: Optional[str] = None
+        extract_mode: str = "text"
     ) -> str:
         """
         Fetch content from a URL (sync wrapper).
 
         Args:
             url: URL to fetch
-            prompt: Optional prompt for content extraction
+            extract_mode: Content extraction mode ("text", "markdown", or "raw")
 
         Returns:
             Fetched content
@@ -322,7 +322,7 @@ class AgentToolsMixin:
         Example:
             content = agent.web_fetch("https://example.com")
         """
-        return asyncio.run(self.web_fetch_async(url, prompt))
+        return asyncio.run(self.web_fetch_async(url, extract_mode))
 
     async def web_search_async(
         self,
@@ -624,9 +624,6 @@ class AgentToolsMixin:
         """
         # Find files matching pattern
         files = self.glob_files(file_pattern)
-
-        # Find matches in those files
-        matches = self.grep_search(pattern, glob_pattern=file_pattern)
 
         modified_files = []
         for file_path in files:

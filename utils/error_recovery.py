@@ -210,7 +210,7 @@ class ErrorRecoverySystem:
                 # Don't retry critical errors
                 if severity == RecoverySeverity.CRITICAL:
                     if self.enable_logging:
-                        console.error(f"[Recovery] Critical error - not retrying")
+                        console.error("[Recovery] Critical error - not retrying")
                     break
 
                 # Don't retry if no attempts left
@@ -296,7 +296,7 @@ class ErrorRecoverySystem:
                 # Don't retry critical errors
                 if severity == RecoverySeverity.CRITICAL:
                     if self.enable_logging:
-                        console.error(f"[Recovery] Critical error - not retrying")
+                        console.error("[Recovery] Critical error - not retrying")
                     break
 
                 # Don't retry if no attempts left

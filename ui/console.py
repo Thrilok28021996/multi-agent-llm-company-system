@@ -255,7 +255,7 @@ class CompanyConsole:
         severity = problem.get("severity", "medium")
         color = severity_colors.get(severity, "white")
 
-        tree = Tree(f"[bold]🔍 Problem Discovered[/]")
+        tree = Tree("[bold]🔍 Problem Discovered[/]")
         tree.add(f"[{color}]Severity: {severity.upper()}[/]")
         tree.add(f"Description: {problem.get('description', 'N/A')}")
         tree.add(f"Target Users: {problem.get('target_users', 'N/A')}")
@@ -265,7 +265,7 @@ class CompanyConsole:
 
     def show_solution(self, solution: Dict[str, Any]) -> None:
         """Display a solution."""
-        tree = Tree(f"[bold green]💡 Solution[/]")
+        tree = Tree("[bold green]💡 Solution[/]")
         tree.add(f"Description: {solution.get('description', 'N/A')}")
 
         if solution.get("files"):
@@ -497,7 +497,7 @@ class CompanyConsole:
             self.console.print(f"\n[red]Error: {result['error']}[/]")
 
         # Log file locations
-        self.console.print(f"\n[dim]Full conversation logs:[/]")
+        self.console.print("\n[dim]Full conversation logs:[/]")
         self.console.print(f"  [cyan]Transcript:[/] {transcript_file}")
         self.console.print(f"  [cyan]JSON Log:[/] {log_file}")
 
