@@ -453,7 +453,7 @@ class CompanyWorkflow:
         Args:
             auto_discover: If True, discover problems automatically
             problem: If provided, work on this specific problem
-            max_approval_rounds: Max QA+CEO retry rounds (0 = unlimited, retries until CEO approves)
+            max_approval_rounds: Max QA+CEO retry rounds (0 = bounded by the escalation budget; ABANDON past the ceiling)
             resume: If True, attempt to resume from last checkpoint
             interactive: If True, pause at key decision points for user approval
             session_id: If provided, resume this specific session
@@ -1006,8 +1006,8 @@ class CompanyWorkflow:
             approval_round = 0
             dev_fix_count = 0
             failure_history: List[str] = []
-            # Never stop unless force_stop is set — unlimited rounds
-            max_rounds = max_approval_rounds if (max_approval_rounds > 0 and getattr(self, 'force_stop', False)) else 999
+            # In-loop round cap: escalation budget (ABANDON past it). The 999 is a display sentinel only.
+            max_rounds = max_approval_rounds if max_approval_rounds > 0 else getattr(self.escalation_manager, 'max_rounds', 8)
 
             while True:
                 approval_round += 1
@@ -1424,7 +1424,8 @@ class CompanyWorkflow:
                     else:
                         # Escalation disabled: use legacy max_approval_rounds behavior
                         has_limit = max_approval_rounds > 0
-                        at_limit = has_limit and approval_round >= max_approval_rounds
+                        at_limit = ((has_limit and approval_round >= max_approval_rounds)
+                                    or approval_round > getattr(self.escalation_manager, "max_rounds", 8))
                         if not at_limit:
                             console.warning(f"QA/Security failed in round {approval_round}. Developer reworking solution...")
                             project_dir = self.state.artifacts.get("project_name", self.output_dir)
@@ -1757,7 +1758,8 @@ class CompanyWorkflow:
                 else:
                     # Escalation disabled: use legacy behavior
                     has_limit = max_approval_rounds > 0
-                    at_limit = has_limit and approval_round >= max_approval_rounds
+                    at_limit = ((has_limit and approval_round >= max_approval_rounds)
+                                or approval_round > getattr(self.escalation_manager, "max_rounds", 8))
                     if not at_limit:
                         console.warning(f"CEO rejected in round {approval_round}. Sending feedback to Developer...")
                         project_dir = self.state.artifacts.get("project_name", self.output_dir)

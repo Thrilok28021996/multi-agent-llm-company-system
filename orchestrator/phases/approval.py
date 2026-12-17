@@ -29,12 +29,13 @@ async def _run_ceo_approval(workflow) -> bool:
 
     # QA holds a hard gate: a failing QA verdict cannot be overridden by the
     # CEO. Role power comes from a machine-checkable rule, not a personality.
-    qa_output = workflow.state.artifacts.get("qa_validation", {})
-    qa_verdict = qa_output.get("verdict", "") if isinstance(qa_output, dict) else ""
-    if qa_verdict == "fail":
-        workflow.state.artifacts["approval_blocked_by"] = "qa"
-        console.warning("CEO approval blocked: QA verdict is fail — QA holds a hard gate.")
-        return False
+    qa_output = workflow.state.artifacts.get("qa_validation")
+    if isinstance(qa_output, dict) and "verdict" in qa_output:
+        qa_verdict = str(qa_output.get("verdict", "")).lower()
+        if qa_verdict not in ("pass", "pass_with_issues"):
+            workflow.state.artifacts["approval_blocked_by"] = "qa"
+            console.warning(f"CEO approval blocked: QA verdict is '{qa_verdict}' — QA holds a hard gate.")
+            return False
 
     execution_results = workflow.state.artifacts.get("execution_results", {})
     execution_summary = execution_results.get("summary", "Not run")

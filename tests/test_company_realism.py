@@ -91,6 +91,17 @@ class TestQAHardGate:
         assert asyncio.run(_run_ceo_approval(wf)) is False
         assert wf.state.artifacts["approval_blocked_by"] == "qa"
 
+    def test_uppercase_fail_blocks(self):
+        wf = self._stub("FAIL")
+        assert asyncio.run(_run_ceo_approval(wf)) is False
+        assert wf.state.artifacts["approval_blocked_by"] == "qa"
+
+    def test_pass_with_issues_does_not_block(self):
+        wf = self._stub("pass_with_issues")
+        with pytest.raises(TypeError):
+            asyncio.run(_run_ceo_approval(wf))
+        assert "approval_blocked_by" not in wf.state.artifacts
+
     def test_pass_verdict_does_not_block(self):
         wf = self._stub("pass")
         # It proceeds to the CEO; the stub's execute_task is None -> TypeError.

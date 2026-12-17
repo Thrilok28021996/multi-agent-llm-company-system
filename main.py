@@ -300,9 +300,11 @@ async def run_full_workflow(
     # Read workflow behavior flags from config
     enable_meetings = False
     enable_learning = True
+    enable_debate = False
     if app_config is not None:
         enable_meetings = app_config.workflow.enable_meetings
         enable_learning = app_config.workflow.enable_learning
+        enable_debate = getattr(app_config.workflow, 'enable_debate', False)
 
     # Dry-run disables code execution
     if dry_run:
@@ -322,6 +324,7 @@ async def run_full_workflow(
         enable_escalation=enable_escalation,
         enable_security_review=enable_security_review,
         enable_retrospective=enable_retrospective,
+        enable_debate=enable_debate,
         max_workflow_minutes=max_workflow_minutes,
         force_stop=force_stop,
         scaffold_mode=scaffold_mode
@@ -651,7 +654,7 @@ Generated code: current directory (override with --output-dir or --target)
         type=int,
         default=0,
         metavar="N",
-        help="Max QA+CEO approval rounds (default: 0 = unlimited, keeps retrying until CEO approves)"
+        help="Max QA+CEO approval rounds (default: 0 = bounded by the escalation budget; ABANDON past the ceiling)"
     )
     parser.add_argument(
         "--resume",

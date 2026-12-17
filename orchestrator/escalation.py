@@ -162,7 +162,8 @@ class EscalationRecord:
 # Escalation manager
 # ---------------------------------------------------------------------------
 
-# The full strategy cycle. After round 11, it wraps back to the beginning
+# The full strategy cycle (usable when max_rounds is raised past its 11 rounds).
+# At the default cap (8) the terminal ABANDON fires first.
 # with fresh context from StrategyMemory.
 _STRATEGY_CYCLE = [
     EscalationAction.DEVELOPER_FIX,      # Rounds 1, 12, 23, ...
@@ -182,22 +183,21 @@ _STRATEGY_CYCLE = [
 class EscalationManager:
     """Decides the appropriate recovery action based on workflow history.
 
-    The manager never triggers a hard stop. Instead, it cycles through
-    increasingly creative strategies. The only stop conditions are:
-    - Time limit (user-configurable, checked by workflow.py)
-    - Token budget (checked by workflow.py)
-    - User abort
+    Past ``max_rounds`` the manager returns ABANDON — the terminal rung.
+    Within budget it cycles through increasingly creative strategies.
+    Other stop conditions: time limit and token budget (checked by
+    workflow.py), and user abort.
 
     Class-level constants control the thresholds:
 
     * ``MAX_DEVELOPER_RETRIES`` -- how many rounds the developer gets to fix
       issues before the problem is escalated upward.
-    * ``MAX_TOTAL_ROUNDS`` -- soft budget for display purposes only
-      (the system warns but does NOT stop).
+    * ``MAX_TOTAL_ROUNDS`` -- display sentinel only; the real stop is
+      ``max_rounds`` -> ABANDON.
     """
 
     MAX_DEVELOPER_RETRIES: int = 3
-    MAX_TOTAL_ROUNDS: int = 999  # Soft limit — never enforced as a stop
+    MAX_TOTAL_ROUNDS: int = 999  # Display sentinel; the real stop is max_rounds -> ABANDON
 
     # Number of identical QA feedback hashes that trigger strategy rotation.
     _REPEATED_FAILURE_THRESHOLD: int = 3
