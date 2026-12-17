@@ -31,7 +31,8 @@ import random
 class EscalationAction(Enum):
     """Action to take after a QA failure or CEO rejection.
 
-    HARD_STOP is removed — the system never gives up.
+    ABANDON is the terminal rung: the escalation budget ran out and the
+    system recommends killing the attempt instead of reworking forever.
     """
 
     DEVELOPER_FIX = "developer_fix"
@@ -43,6 +44,13 @@ class EscalationAction(Enum):
     FRESH_START = "fresh_start"
     SIMPLIFY = "simplify"
     ALTERNATIVE_STACK = "alternative_stack"
+    ABANDON = "abandon"
+
+
+# Hard ceiling on rework rounds before the ladder's terminal rung fires.
+# A portfolio that cannot say "this is not worth solving" is a sunk-cost
+# machine; this constant is the kill switch.
+MAX_REWORK_ROUNDS = 8
 
 
 # ---------------------------------------------------------------------------
@@ -193,7 +201,8 @@ class EscalationManager:
     # Number of identical QA feedback hashes that trigger strategy rotation.
     _REPEATED_FAILURE_THRESHOLD: int = 3
 
-    def __init__(self) -> None:
+    def __init__(self, max_rounds: int = MAX_REWORK_ROUNDS) -> None:
+        self.max_rounds = max_rounds
         self._history: List[EscalationRecord] = []
         self.strategy_memory = StrategyMemory()
 
@@ -210,11 +219,14 @@ class EscalationManager:
     ) -> EscalationAction:
         """Return the next action the workflow should take.
 
-        The system NEVER returns a hard stop. Instead:
+        Past ``self.max_rounds`` the escalation budget is exhausted and
+        ABANDON (the terminal rung) is returned: recommend killing the
+        attempt instead of reworking forever.
+
+        Within budget:
         - If repeated failures are detected, it skips to the next
           strategy in the cycle (avoiding the strategy that's stuck).
-        - After round 8, it cycles back to round 1 with accumulated
-          context from StrategyMemory.
+        - Otherwise it cycles through strategy list.
 
         Args:
             round: Current approval-loop round (1-indexed).
@@ -225,6 +237,16 @@ class EscalationManager:
         Returns:
             The ``EscalationAction`` indicating what to do next.
         """
+        if round > self.max_rounds:
+            self._record(round, EscalationAction.ABANDON, qa_verdict,
+                         dev_fix_count, repeated=False)
+            self.strategy_memory.record_attempt(
+                approach=EscalationAction.ABANDON.value,
+                round=round,
+                outcome="abandoned",
+                feedback=failure_history[-1] if failure_history else "",
+            )
+            return EscalationAction.ABANDON
 
         # If the same failure keeps repeating, skip ahead in the cycle
         if self.detect_repeated_failures(failure_history):
