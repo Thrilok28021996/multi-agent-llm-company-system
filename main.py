@@ -298,7 +298,7 @@ async def run_full_workflow(
             llm_overrides["streaming"] = True
 
     # Read workflow behavior flags from config
-    enable_meetings = True
+    enable_meetings = False
     enable_learning = True
     if app_config is not None:
         enable_meetings = app_config.workflow.enable_meetings

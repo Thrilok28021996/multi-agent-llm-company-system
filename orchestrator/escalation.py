@@ -1,16 +1,17 @@
 """Escalation manager for the company workflow.
 
 Controls escalation logic when QA failures and CEO rejections occur.
-Uses a strategy rotation system that NEVER gives up — it cycles through
-increasingly creative approaches until the problem is solved.
+Uses a strategy rotation ladder. Past ``max_rounds`` (default 8) the
+budget is exhausted and the manager returns ABANDON — the terminal
+rung: stop reworking this problem in this run and reallocate.
 
     Rounds 1-3:  Developer fixes the code (DEVELOPER_FIX)
     Round  4:    Break problem into sub-problems (DECOMPOSE_PROBLEM)
     Round  5:    CTO redesigns the technical approach (CTO_REDESIGN)
     Round  6:    PM re-scopes the requirements (PM_RESCOPE)
-    Round  7:    All agents brainstorm solutions (TEAM_BRAINSTORM)
-    Round  8:    Try a completely different approach (PIVOT_APPROACH)
-    Round  9+:   Cycle back to DEVELOPER_FIX with accumulated context
+    Round  7:    Try a smaller scope (SIMPLIFY)
+    Round  8:    All agents brainstorm solutions (TEAM_BRAINSTORM)
+    Round 9+:   ABANDON — rework budget exhausted
 
 This module is pure deterministic logic -- no LLM calls, no I/O.
 It is imported and called by ``workflow.py`` to decide the next action
@@ -202,6 +203,8 @@ class EscalationManager:
     _REPEATED_FAILURE_THRESHOLD: int = 3
 
     def __init__(self, max_rounds: int = MAX_REWORK_ROUNDS) -> None:
+        if max_rounds < 1:
+            raise ValueError(f"max_rounds must be >= 1, got {max_rounds}")
         self.max_rounds = max_rounds
         self._history: List[EscalationRecord] = []
         self.strategy_memory = StrategyMemory()

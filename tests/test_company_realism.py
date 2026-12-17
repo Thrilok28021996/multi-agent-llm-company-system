@@ -54,6 +54,10 @@ class TestAbandonRung:
         assert mgr.should_escalate(round=3, qa_verdict="failed", dev_fix_count=1,
                                    failure_history=["e"]) == EscalationAction.ABANDON
 
+    def test_max_rounds_must_be_positive(self):
+        with pytest.raises(ValueError):
+            EscalationManager(max_rounds=0)
+
     def test_abandon_is_recorded(self):
         mgr = EscalationManager(max_rounds=1)
         mgr.should_escalate(round=2, qa_verdict="failed", dev_fix_count=1,
@@ -89,9 +93,8 @@ class TestQAHardGate:
 
     def test_pass_verdict_does_not_block(self):
         wf = self._stub("pass")
-        # It will try to call the CEO; the stub raises AttributeError if we get
-        # that far — which is proof the QA gate did NOT block.
-        with pytest.raises(Exception):
+        # It proceeds to the CEO; the stub's execute_task is None -> TypeError.
+        with pytest.raises(TypeError):
             asyncio.run(_run_ceo_approval(wf))
         assert "approval_blocked_by" not in wf.state.artifacts
 
@@ -102,9 +105,8 @@ class TestBudgetDefaults:
         assert sig.parameters["enable_meetings"].default is False
 
     def test_debate_is_opt_in(self):
-        import pathlib
-        src = pathlib.Path("orchestrator/phases/design.py").read_text()
-        assert 'getattr(workflow, "enable_debate", False)' in src
+        sig = inspect.signature(CompanyWorkflow.__init__)
+        assert sig.parameters["enable_debate"].default is False
 
 
 class TestAbandonHelper:

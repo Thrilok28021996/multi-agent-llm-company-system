@@ -115,8 +115,8 @@ class TestEscalationManager:
         assert len(mgr.strategy_memory.tried_approaches) > 0
 
 
-class TestEscalationNeverGivesUp:
-    """The escalation system must never return a hard stop."""
+class TestEscalationAlwaysReturnsAction:
+    """The manager always returns an action; past the budget that is ABANDON."""
 
     def test_no_hard_stop_in_cycle(self):
         """All actions in the strategy cycle must be valid escalation actions."""
