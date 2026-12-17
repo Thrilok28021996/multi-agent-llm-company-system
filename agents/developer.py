@@ -284,8 +284,6 @@ class DeveloperAgent(BaseAgent, AgentToolsMixin):
             )
 
         # --- Legacy single-prompt path ---
-        compute = self._get_compute_config(str(task))
-
         prompt = f"""MANDATORY PREAMBLE (include at the top of your response):
 ROOT CAUSE: [one sentence — the fundamental reason this problem exists]
 SOLUTION APPROACH: [one sentence — how your code addresses this root cause]
@@ -574,7 +572,7 @@ SELF-CHECK:
             console.warning(f"[TestLoop] {failure_summary[:300]}...")
 
             if iteration >= max_iterations:
-                console.warning(f"[TestLoop] Max iterations reached, stopping.")
+                console.warning("[TestLoop] Max iterations reached, stopping.")
                 break
 
             # Build fix prompt with current file contents
@@ -1039,7 +1037,6 @@ if __name__ == "__main__":
                 "success": bool,
             }
         """
-        import ast
         import os
 
         passed = 0
@@ -1076,7 +1073,7 @@ if __name__ == "__main__":
                         failed += 1
                         stderr = result.get("stderr", "") or result.get("output", "")
                         failures[fp] = stderr[:300] if stderr else "Compilation failed"
-                except Exception as exc:
+                except Exception:
                     # execute_command not available or timed out — fall back to ast-only pass
                     passed += 1
             else:

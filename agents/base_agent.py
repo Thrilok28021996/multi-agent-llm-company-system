@@ -1026,7 +1026,7 @@ COGNITIVE DISCIPLINE:
                 return console._clean_llm_output(text)
 
             except FileNotFoundError as e:
-                raise LLMModelNotFoundError(str(e))
+                raise LLMModelNotFoundError(str(e)) from e
             except ConnectionError as e:
                 last_exception = LLMConnectionError(f"Connection error: {e}")
             except TimeoutError as e:
@@ -1075,7 +1075,7 @@ COGNITIVE DISCIPLINE:
                 return console._clean_llm_output(text)
 
             except FileNotFoundError as e:
-                raise LLMModelNotFoundError(str(e))
+                raise LLMModelNotFoundError(str(e)) from e
             except ConnectionError as e:
                 last_exception = LLMConnectionError(f"Connection error: {e}")
             except TimeoutError as e:
@@ -1122,11 +1122,11 @@ COGNITIVE DISCIPLINE:
                 )
             return console._clean_llm_output(full_response)
         except FileNotFoundError as e:
-            raise LLMModelNotFoundError(str(e))
+            raise LLMModelNotFoundError(str(e)) from e
         except ConnectionError as e:
-            raise LLMConnectionError(str(e))
+            raise LLMConnectionError(str(e)) from e
         except Exception as e:
-            raise LLMError(f"Streaming error: {e}")
+            raise LLMError(f"Streaming error: {e}") from e
 
     def _clean_llm_output(self, text: str) -> str:
         """Clean LLM output by removing thinking tags and artifacts.

@@ -895,7 +895,6 @@ API: http://localhost:8080
     @staticmethod
     def _rust_actix_template(project_name: str) -> ProjectTemplate:
         """Rust + Actix-web template."""
-        safe_name = project_name.replace('-', '_')
         return ProjectTemplate(
             name=project_name,
             framework=FrameworkType.RUST_ACTIX,

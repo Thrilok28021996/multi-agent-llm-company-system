@@ -199,7 +199,7 @@ class EnhancedCodeParser:
         # Check for errors
         if self.strict_mode and self.errors:
             error_msgs = [f"Line {e.line_number}: {e.message}" for e in self.errors]
-            raise ValueError(f"Parsing errors:\n" + "\n".join(error_msgs))
+            raise ValueError("Parsing errors:\n" + "\n".join(error_msgs))
 
         if not files:
             self._add_warning(0, "No files found in response", response)
@@ -405,8 +405,6 @@ def extract_single_code_block(response: str, language: Optional[str] = None) -> 
     Returns:
         Extracted code content
     """
-    parser = EnhancedCodeParser()
-
     # Try to find fenced code block
     pattern = r'```(?:' + (language or r'\w*') + r')?\n(.*?)```'
     match = re.search(pattern, response, re.DOTALL)

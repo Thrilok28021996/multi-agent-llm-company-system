@@ -229,7 +229,7 @@ CONFIDENCE: [0.0-1.0]
         sources = task.get("sources", [])
         context = task.get("context", "")
 
-        console.agent_action("DataAnalyst", "Bias Detection", f"Scanning for biases")
+        console.agent_action("DataAnalyst", "Bias Detection", "Scanning for biases")
 
         findings_text = ""
         for i, f in enumerate(findings):

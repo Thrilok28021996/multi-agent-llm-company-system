@@ -598,7 +598,9 @@ def create_auto_formatter_hook(
         import shlex
         cmd = formatters[ext].format(file=shlex.quote(file_path))
         try:
-            subprocess.run(cmd, shell=True, capture_output=True, timeout=30)
+            await asyncio.to_thread(
+                subprocess.run, cmd, shell=True, capture_output=True, timeout=30
+            )
         except Exception:
             pass  # Ignore formatting failures
 

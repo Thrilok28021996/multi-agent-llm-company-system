@@ -303,7 +303,7 @@ class ErrorContext:
 
         lines = [
             f"{colors['bold']}Error Report [{self.error_id}]{colors['reset']}",
-            f"",
+            "",
             f"{colors['red']}Error:{colors['reset']} {self.error_type}: {self.error_message}",
             f"Category: {self.category.value}",
             f"Severity: {severity_colors[self.severity]}{self.severity.value}{colors['reset']}",

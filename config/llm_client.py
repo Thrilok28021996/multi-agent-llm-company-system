@@ -20,6 +20,7 @@ Model loading in LM Studio:
 
 import asyncio
 import os
+import re
 from typing import TYPE_CHECKING, Callable, Dict, List, Optional, Tuple
 
 from ui.console import console
@@ -36,9 +37,6 @@ def _get_backend() -> str:
 # =============================================================================
 #  OLLAMA BACKEND
 # =============================================================================
-
-import re
-
 
 def _is_thinking_enabled() -> bool:
     val = os.getenv("MODEL_THINKING", os.getenv("ENABLE_THINKING", "false")).lower()

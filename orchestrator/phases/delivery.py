@@ -4,6 +4,7 @@ Extracted from orchestrator/workflow.py.
 Standalone functions — first param is the workflow instance.
 """
 
+import asyncio
 from pathlib import Path
 from typing import Any, Dict
 
@@ -69,7 +70,8 @@ async def _run_delivery_phase(workflow) -> Dict[str, Any]:
     from tools.code_formatter import CodeFormatter
     try:
         formatter = CodeFormatter(timeout=30)
-        format_result = formatter.format_directory(
+        format_result = await asyncio.to_thread(
+            formatter.format_directory,
             project_dir,
             recursive=True,
             exclude_patterns=["node_modules", "__pycache__", ".git", "venv", ".venv", ".deps", "dist", "build"]
@@ -88,9 +90,10 @@ async def _run_delivery_phase(workflow) -> Dict[str, Any]:
     # Initialize git repository for the delivered project
     try:
         project_git = GitTools(repo_path=project_dir)
-        if not project_git.is_repo():
+        if not await asyncio.to_thread(project_git.is_repo):
             import subprocess as _sp
-            init_result = _sp.run(
+            init_result = await asyncio.to_thread(
+                _sp.run,
                 ["git", "init"], cwd=project_dir,
                 capture_output=True, text=True, timeout=10, check=False
             )
@@ -102,8 +105,9 @@ async def _run_delivery_phase(workflow) -> Dict[str, Any]:
                 warnings.append(reason)
                 console.warning(reason)
             else:
-                stage_result = project_git.stage_all()
-                commit_result = project_git.commit(
+                stage_result = await asyncio.to_thread(project_git.stage_all)
+                commit_result = await asyncio.to_thread(
+                    project_git.commit,
                     message=f"feat: initial solution for {problem.description}",
                     add_co_author=True,
                 )
@@ -127,7 +131,8 @@ async def _run_delivery_phase(workflow) -> Dict[str, Any]:
         pkg_file = project_path / "package.json"
         if req_file.exists():
             console.info("Installing Python dependencies...")
-            install_result = _sub.run(
+            install_result = await asyncio.to_thread(
+                _sub.run,
                 ["python3", "-m", "pip", "install", "-q", "-r", str(req_file)],
                 capture_output=True, text=True, timeout=120, cwd=project_dir,
                 check=False
@@ -143,9 +148,13 @@ async def _run_delivery_phase(workflow) -> Dict[str, Any]:
                 console.warning(reason)
         elif pkg_file.exists():
             console.info("Installing Node.js dependencies...")
-            npm_cmd = "npm" if _sub.run(["which", "npm"], capture_output=True).returncode == 0 else None
+            npm_which = await asyncio.to_thread(
+                _sub.run, ["which", "npm"], capture_output=True
+            )
+            npm_cmd = "npm" if npm_which.returncode == 0 else None
             if npm_cmd:
-                install_result = _sub.run(
+                install_result = await asyncio.to_thread(
+                    _sub.run,
                     ["npm", "install", "--silent"],
                     capture_output=True, text=True, timeout=120, cwd=project_dir,
                     check=False

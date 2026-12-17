@@ -176,7 +176,7 @@ class WebScraper:
                                     metadata={"response_headers": dict(response.headers)}
                                 )
 
-                except asyncio.TimeoutError as e:
+                except asyncio.TimeoutError:
                     last_error = "Request timed out"
                     if attempt < self.max_retries:
                         backoff = self.rate_limiter.record_error(domain)
