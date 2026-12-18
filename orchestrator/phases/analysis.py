@@ -4,6 +4,7 @@ Extracted from orchestrator/workflow.py.
 Standalone functions — first param is the workflow instance.
 """
 
+from orchestrator.ownership import record_phase_owner
 from orchestrator.phase_types import WorkflowPhase
 from orchestrator.task_manager import TaskPriority
 from ui.console import console
@@ -12,6 +13,7 @@ from ui.console import console
 async def _run_analysis_phase(workflow) -> None:
     """Run the analysis phase with Product Manager and Researcher."""
     workflow.state.phase = WorkflowPhase.ANALYSIS
+    record_phase_owner(workflow, "analysis")
     workflow.structured_logger.info("Analysis phase started")
 
     problem = workflow.state.current_problem

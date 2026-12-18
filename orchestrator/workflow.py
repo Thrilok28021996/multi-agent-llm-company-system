@@ -75,6 +75,11 @@ class WorkflowState:
 # ============================================================
 
 
+def verification_budget_for(enable_meetings: bool) -> int:
+    """Meetings-off savings fund one extra independent QA verification pass."""
+    return 0 if enable_meetings else 1
+
+
 class CompanyWorkflow:
     """
     Orchestrates the full company workflow from problem discovery to solution delivery.
@@ -106,6 +111,9 @@ class CompanyWorkflow:
         self.run_code_execution = run_code_execution
         self.llm_config = llm_config or {}
         self.enable_meetings = enable_meetings
+        # Budget inversion: meetings-off savings fund an extra independent
+        # QA verification pass instead of agent-to-agent talk.
+        self.verification_budget = verification_budget_for(enable_meetings)
         self.enable_learning = enable_learning
         self.enable_escalation = enable_escalation
         self.enable_security_review = enable_security_review
@@ -639,7 +647,12 @@ class CompanyWorkflow:
                     console.error("No problem discovered even after expanded search!")
                     self.health_checker.stop_background_checks()
                     self.memory_monitor.stop_monitoring()
-                    self.cost_tracker.end_session()
+                    cost_session = self.cost_tracker.end_session()
+                    if cost_session:
+                        self.state.artifacts["cost_summary"] = cost_session.to_dict()
+                    cost_session = self.cost_tracker.end_session()
+                    if cost_session:
+                        self.state.artifacts["cost_summary"] = cost_session.to_dict()
                     result = self._get_workflow_result()
                     self._persist_result(result)
                     return result
@@ -826,7 +839,12 @@ class CompanyWorkflow:
                             console.error("All problems rejected by CEO")
                             self.health_checker.stop_background_checks()
                             self.memory_monitor.stop_monitoring()
-                            self.cost_tracker.end_session()
+                            cost_session = self.cost_tracker.end_session()
+                            if cost_session:
+                                self.state.artifacts["cost_summary"] = cost_session.to_dict()
+                            cost_session = self.cost_tracker.end_session()
+                            if cost_session:
+                                self.state.artifacts["cost_summary"] = cost_session.to_dict()
                             result = self._get_workflow_result()
                             self._persist_result(result)
                             return result
@@ -854,6 +872,9 @@ class CompanyWorkflow:
                 if not self._interactive_gate("Opportunity Evaluation", f"Problem: {problem.description}"):
                     self.state.phase = WorkflowPhase.FAILED
                     self.state.error = "Aborted by user"
+                    cost_session = self.cost_tracker.end_session()
+                    if cost_session:
+                        self.state.artifacts["cost_summary"] = cost_session.to_dict()
                     result = self._get_workflow_result()
                     self._persist_result(result)
                     return result
@@ -887,6 +908,9 @@ class CompanyWorkflow:
                 if not self._interactive_gate("Technical Design", "Architecture and requirements defined. Ready to implement."):
                     self.state.phase = WorkflowPhase.FAILED
                     self.state.error = "Aborted by user"
+                    cost_session = self.cost_tracker.end_session()
+                    if cost_session:
+                        self.state.artifacts["cost_summary"] = cost_session.to_dict()
                     result = self._get_workflow_result()
                     self._persist_result(result)
                     return result
@@ -981,6 +1005,9 @@ class CompanyWorkflow:
                 if not self._interactive_gate("Implementation", "Code generated. Proceeding to testing and QA."):
                     self.state.phase = WorkflowPhase.FAILED
                     self.state.error = "Aborted by user"
+                    cost_session = self.cost_tracker.end_session()
+                    if cost_session:
+                        self.state.artifacts["cost_summary"] = cost_session.to_dict()
                     result = self._get_workflow_result()
                     self._persist_result(result)
                     return result
@@ -2259,6 +2286,8 @@ class CompanyWorkflow:
             "duration_seconds": result.get("duration_seconds"),
             "decisions": result.get("decisions", []),
             "delivery_dir": result.get("artifacts", {}).get("delivery", {}).get("project_dir", ""),
+            "outcome_metrics": result.get("artifacts", {}).get("outcome_metrics", {}),
+            "cost_summary": result.get("artifacts", {}).get("cost_summary", {}),
         }
         history.append(entry)
 

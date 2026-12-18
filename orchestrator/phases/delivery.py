@@ -8,6 +8,7 @@ import asyncio
 from pathlib import Path
 from typing import Any, Dict
 
+from orchestrator.ownership import record_phase_owner
 from tools.git_tools import GitTools
 from ui.console import console
 
@@ -15,6 +16,7 @@ from ui.console import console
 async def _run_delivery_phase(workflow) -> Dict[str, Any]:
     """Package the approved solution for delivery."""
     workflow.structured_logger.info("Delivery phase started")
+    record_phase_owner(workflow, "delivery")
 
     # Track plan step (step_5 = Delivery)
     if workflow.plan_manager.current_plan:
