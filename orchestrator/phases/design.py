@@ -5,6 +5,7 @@ Standalone functions — first param is the workflow instance.
 """
 
 from collaboration.meeting import MeetingType, quick_meeting
+from orchestrator.ownership import record_phase_owner
 from orchestrator.phase_types import WorkflowPhase
 from ui.console import console
 
@@ -12,6 +13,7 @@ from ui.console import console
 async def _run_technical_design_phase(workflow) -> None:
     """CTO designs the technical architecture."""
     workflow.state.phase = WorkflowPhase.TECHNICAL_DESIGN
+    record_phase_owner(workflow, "design")
     workflow.structured_logger.info("Technical design phase started")
 
     problem = workflow.state.current_problem

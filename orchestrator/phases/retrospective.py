@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from collaboration.meeting import MeetingType, quick_meeting
+from orchestrator.ownership import record_phase_owner
 from orchestrator.phase_types import WorkflowPhase
 from ui.console import console
 
@@ -15,6 +16,7 @@ from ui.console import console
 async def _run_retrospective_phase(workflow) -> None:
     """All agents reflect on the workflow run - what worked, what didn't, what to improve."""
     workflow.state.phase = WorkflowPhase.RETROSPECTIVE
+    record_phase_owner(workflow, "retrospective")
     workflow.structured_logger.info("Retrospective phase started")
 
     # Gather workflow summary for context

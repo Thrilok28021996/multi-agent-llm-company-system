@@ -6,6 +6,7 @@ Standalone functions — first param is the workflow instance.
 
 from datetime import datetime, timedelta
 
+from orchestrator.ownership import record_phase_owner
 from orchestrator.phase_types import WorkflowPhase
 from ui.console import console
 
@@ -13,6 +14,7 @@ from ui.console import console
 async def _run_research_phase(workflow) -> None:
     """Run the research phase to discover problems."""
     workflow.state.phase = WorkflowPhase.RESEARCH
+    record_phase_owner(workflow, "research")
 
     # Get configured subreddits
     subreddits = workflow.research_sources.get_reddit_subreddits()

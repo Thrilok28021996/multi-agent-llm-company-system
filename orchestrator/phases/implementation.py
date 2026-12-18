@@ -6,6 +6,7 @@ Standalone functions — first param is the workflow instance.
 
 from pathlib import Path
 
+from orchestrator.ownership import record_phase_owner
 from orchestrator.phase_types import WorkflowPhase
 from ui.console import console
 
@@ -13,6 +14,7 @@ from ui.console import console
 async def _run_implementation_phase(workflow) -> None:
     """Developer implements the solution."""
     workflow.state.phase = WorkflowPhase.IMPLEMENTATION
+    record_phase_owner(workflow, "implementation")
     workflow.structured_logger.info("Implementation phase started")
 
     # Track plan step

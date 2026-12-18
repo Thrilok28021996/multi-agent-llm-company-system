@@ -127,7 +127,7 @@ async def test_analysis_entry_point_without_problem_returns_early():
     await analysis_phase._run_analysis_phase(wf)
 
     assert wf.state.phase == WorkflowPhase.ANALYSIS
-    assert wf.state.artifacts == {}
+    assert set(wf.state.artifacts) == {"phase_owners"}
     assert analysis_phase.console.error.called
 
 

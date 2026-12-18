@@ -106,6 +106,9 @@ class CompanyWorkflow:
         self.run_code_execution = run_code_execution
         self.llm_config = llm_config or {}
         self.enable_meetings = enable_meetings
+        # Budget inversion: meetings-off savings fund an extra independent
+        # QA verification pass instead of agent-to-agent talk.
+        self.verification_budget = 0 if enable_meetings else 1
         self.enable_learning = enable_learning
         self.enable_escalation = enable_escalation
         self.enable_security_review = enable_security_review
@@ -2259,6 +2262,8 @@ class CompanyWorkflow:
             "duration_seconds": result.get("duration_seconds"),
             "decisions": result.get("decisions", []),
             "delivery_dir": result.get("artifacts", {}).get("delivery", {}).get("project_dir", ""),
+            "outcome_metrics": result.get("artifacts", {}).get("outcome_metrics", {}),
+            "cost_summary": result.get("artifacts", {}).get("cost_summary", {}),
         }
         history.append(entry)
 

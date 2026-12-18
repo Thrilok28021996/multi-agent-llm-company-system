@@ -7,6 +7,7 @@ Standalone functions — first param is the workflow instance.
 from pathlib import Path
 
 from collaboration.meeting import MeetingType, quick_meeting
+from orchestrator.ownership import record_phase_owner
 from orchestrator.phase_types import (
     CONFIDENCE_CRITICAL,
     CONFIDENCE_HIGH,
@@ -19,6 +20,7 @@ from ui.console import console
 async def _run_qa_phase(workflow) -> bool:
     """QA Engineer validates the solution with a review meeting."""
     workflow.state.phase = WorkflowPhase.QA_VALIDATION
+    record_phase_owner(workflow, "qa")
     workflow.structured_logger.info("QA validation phase started")
 
     # Track plan step (step_3 = QA Validation)
@@ -174,6 +176,32 @@ Code Execution Results: {execution_summary}{confidence_note}{cto_peer_note}
     # Handle case where output might be a string instead of dict
     qa_output = validation_result.output if isinstance(validation_result.output, dict) else {"response": str(validation_result.output)}
     verdict = qa_output.get("verdict", "fail")
+
+    # Verification budget: meetings-off savings fund independent extra passes.
+    extra_passes = _extra_verification_passes(workflow)
+    workflow.state.artifacts["verification_budget"] = {
+        "extra_passes": extra_passes,
+        "source": "meetings_off_savings" if extra_passes else "none",
+    }
+    if extra_passes > 0:
+        for _ in range(extra_passes):
+            extra_task = dict(validation_task)
+            extra_task["review_depth"] = "thorough"
+            extra_task["review_depth_instruction"] = (
+                "Independent second-pass verification funded by meetings-off "
+                "savings: re-check every acceptance criterion fresh. "
+                "Assume nothing from the first pass."
+            )
+            extra_task["context_messages"] = []
+            extra_result = await workflow.qa_engineer.execute_task(extra_task)
+            extra_out = extra_result.output if isinstance(extra_result.output, dict) else {"response": str(extra_result.output)}
+            extra_verdict = extra_out.get("verdict", "fail")
+            workflow.state.artifacts["qa_validation_second_pass"] = extra_out
+            console.info(f"QA second-pass verdict: {str(extra_verdict).upper()}")
+            if extra_verdict not in ("pass", "pass_with_issues"):
+                verdict = extra_verdict
+                break
+
     if workflow.enable_meetings and review_outcome:
         approvals = sum(1 for v in review_outcome.votes.values() if v == "approve")
         console.info(f"Review Meeting Approvals: {approvals}/{len(review_outcome.votes)}")
@@ -293,6 +321,7 @@ def _classify_security_review(review_result) -> str:
 async def _run_security_review_phase(workflow) -> bool:
     """Security Engineer reviews the solution code for vulnerabilities."""
     workflow.state.phase = WorkflowPhase.SECURITY_REVIEW
+    record_phase_owner(workflow, "security")
     workflow.structured_logger.info("Security review phase started")
 
     project_dir = workflow.state.artifacts.get("project_name", workflow.output_dir)
@@ -487,3 +516,11 @@ async def _retry_gate(workflow, phase: str, reason: str) -> bool:
         console.info("Re-running QA with clearer instructions...")
         return True
     return False
+
+
+def _extra_verification_passes(workflow) -> int:
+    """Extra independent QA passes funded by meetings-off savings."""
+    budget = getattr(workflow, "verification_budget", 0)
+    if isinstance(budget, int) and budget > 0:
+        return budget
+    return 0
