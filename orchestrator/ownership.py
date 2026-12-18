@@ -20,6 +20,10 @@ PHASE_OWNERS: Dict[str, str] = {
     "security": "SecurityEngineer",
     "delivery": "Developer",
     "retrospective": "CEO",
+    "data_analysis": "DataAnalyst",
+    "design_review": "CTO",
+    "opportunity": "CEO",
+    "ceo_approval": "CEO",
 }
 
 

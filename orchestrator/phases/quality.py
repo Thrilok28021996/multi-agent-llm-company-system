@@ -175,7 +175,7 @@ Code Execution Results: {execution_summary}{confidence_note}{cto_peer_note}
 
     # Handle case where output might be a string instead of dict
     qa_output = validation_result.output if isinstance(validation_result.output, dict) else {"response": str(validation_result.output)}
-    verdict = qa_output.get("verdict", "fail")
+    verdict = str(qa_output.get("verdict") or "fail")
 
     # Verification budget: meetings-off savings fund independent extra passes.
     extra_passes = _extra_verification_passes(workflow)
@@ -199,7 +199,9 @@ Code Execution Results: {execution_summary}{confidence_note}{cto_peer_note}
             workflow.state.artifacts["qa_validation_second_pass"] = extra_out
             console.info(f"QA second-pass verdict: {str(extra_verdict).upper()}")
             if extra_verdict not in ("pass", "pass_with_issues"):
-                verdict = extra_verdict
+                verdict = str(extra_verdict or "fail")
+                # Keep the artifact consistent with the returned verdict.
+                workflow.state.artifacts["qa_validation"] = {**qa_output, "verdict": verdict}
                 break
 
     if workflow.enable_meetings and review_outcome:
@@ -521,6 +523,6 @@ async def _retry_gate(workflow, phase: str, reason: str) -> bool:
 def _extra_verification_passes(workflow) -> int:
     """Extra independent QA passes funded by meetings-off savings."""
     budget = getattr(workflow, "verification_budget", 0)
-    if isinstance(budget, int) and budget > 0:
+    if isinstance(budget, int) and not isinstance(budget, bool) and budget > 0:
         return budget
     return 0

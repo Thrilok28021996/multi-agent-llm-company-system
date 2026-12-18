@@ -19,16 +19,19 @@ from orchestrator.ownership import (
     record_phase_owner,
 )
 from orchestrator.phases.quality import _extra_verification_passes, _run_qa_phase
-from orchestrator.workflow import CompanyWorkflow
+from orchestrator.workflow import CompanyWorkflow, verification_budget_for
 from tests.test_workflow_phases import make_problem, make_workflow, task_result
 
 
 class TestPhaseOwners:
     def test_every_phase_has_exactly_one_owner(self):
+        expected = {"research", "analysis", "design", "implementation",
+                    "qa", "security", "delivery", "retrospective"}
+        assert expected <= set(PHASE_OWNERS)
         assert PHASE_OWNERS["qa"] == "QAEngineer"
         assert PHASE_OWNERS["design"] == "CTO"
         assert PHASE_OWNERS["implementation"] == "Developer"
-        assert len(set(PHASE_OWNERS.values())) >= 2
+        assert all(isinstance(v, str) and v for v in PHASE_OWNERS.values())
 
     def test_unknown_phase_raises(self):
         with pytest.raises(ValueError):
@@ -66,6 +69,13 @@ class TestPersistedOutcomeMetrics:
 
 
 class TestVerificationBudget:
+    def test_constructor_mapping(self):
+        assert verification_budget_for(False) == 1   # meetings off -> funded
+        assert verification_budget_for(True) == 0    # meetings on -> none
+
+    def test_bool_is_not_a_budget(self):
+        assert _extra_verification_passes(SimpleNamespace(verification_budget=True)) == 0
+
     def test_budget_helper(self):
         assert _extra_verification_passes(SimpleNamespace(verification_budget=1)) == 1
         assert _extra_verification_passes(SimpleNamespace(verification_budget=0)) == 0
