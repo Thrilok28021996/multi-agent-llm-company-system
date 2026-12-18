@@ -89,11 +89,12 @@ class CompanyWorkflow:
         data_dir: Optional[str] = None,
         run_code_execution: bool = True,
         llm_config: Optional[Dict[str, Any]] = None,
-        enable_meetings: bool = True,
+        enable_meetings: bool = False,
         enable_learning: bool = True,
         enable_escalation: bool = True,
         enable_security_review: bool = True,
         enable_retrospective: bool = True,
+        enable_debate: bool = False,
         max_workflow_minutes: int = 0,
         force_stop: bool = False,
         scaffold_mode: bool = False
@@ -109,6 +110,7 @@ class CompanyWorkflow:
         self.enable_escalation = enable_escalation
         self.enable_security_review = enable_security_review
         self.enable_retrospective = enable_retrospective
+        self.enable_debate = enable_debate
         self.max_workflow_minutes = max_workflow_minutes
         self.force_stop = force_stop
         self.scaffold_mode = scaffold_mode
@@ -417,6 +419,23 @@ class CompanyWorkflow:
     #  MAIN WORKFLOW ENTRY POINT
     # ============================================================
 
+    def _abandon_attempt(self, reason: str, rounds: int, detail: str = "") -> None:
+        """Terminal kill decision: record why the attempt was abandoned.
+
+        The company's most important judgement is killing a problem that
+        isn't worth solving. This records the abandonment for the result
+        artifact instead of reworking forever.
+        """
+        self.state.artifacts["abandonment"] = {
+            "reason": reason,
+            "rounds": rounds,
+            "detail": str(detail)[:500],
+            "recommendation": "stop and reallocate — do not rework this problem in this run",
+        }
+        self.state.phase = WorkflowPhase.FAILED
+        self.state.error = f"Abandoned after {rounds} rounds: {reason}"
+        console.warning(f"ABANDON: {reason} (after {rounds} rounds) — reallocating instead of reworking")
+
     async def run_full_workflow(
         self,
         auto_discover: bool = True,
@@ -434,7 +453,7 @@ class CompanyWorkflow:
         Args:
             auto_discover: If True, discover problems automatically
             problem: If provided, work on this specific problem
-            max_approval_rounds: Max QA+CEO retry rounds (0 = unlimited, retries until CEO approves)
+            max_approval_rounds: Max QA+CEO retry rounds (0 = bounded by the escalation budget; ABANDON past the ceiling)
             resume: If True, attempt to resume from last checkpoint
             interactive: If True, pause at key decision points for user approval
             session_id: If provided, resume this specific session
@@ -987,8 +1006,8 @@ class CompanyWorkflow:
             approval_round = 0
             dev_fix_count = 0
             failure_history: List[str] = []
-            # Never stop unless force_stop is set — unlimited rounds
-            max_rounds = max_approval_rounds if (max_approval_rounds > 0 and getattr(self, 'force_stop', False)) else 999
+            # In-loop round cap: escalation budget (ABANDON past it). The 999 is a display sentinel only.
+            max_rounds = max_approval_rounds if max_approval_rounds > 0 else getattr(self.escalation_manager, 'max_rounds', 8)
 
             while True:
                 approval_round += 1
@@ -1243,6 +1262,14 @@ class CompanyWorkflow:
                         )
                         console.info(f"Escalation decision: {action.value}")
 
+                        if action == EscalationAction.ABANDON:
+                            self._abandon_attempt(
+                                "escalation budget exhausted",
+                                approval_round,
+                                failure_history[-1] if failure_history else "",
+                            )
+                            break
+
                         if action == EscalationAction.DEVELOPER_FIX:
                             console.warning(f"QA/Security failed in round {approval_round}. Developer reworking solution...")
                             project_dir = self.state.artifacts.get("project_name", self.output_dir)
@@ -1397,7 +1424,8 @@ class CompanyWorkflow:
                     else:
                         # Escalation disabled: use legacy max_approval_rounds behavior
                         has_limit = max_approval_rounds > 0
-                        at_limit = has_limit and approval_round >= max_approval_rounds
+                        at_limit = ((has_limit and approval_round >= max_approval_rounds)
+                                    or approval_round > getattr(self.escalation_manager, "max_rounds", 8))
                         if not at_limit:
                             console.warning(f"QA/Security failed in round {approval_round}. Developer reworking solution...")
                             project_dir = self.state.artifacts.get("project_name", self.output_dir)
@@ -1424,9 +1452,15 @@ class CompanyWorkflow:
                                 self.state.artifacts["partial_delivery"] = True
                                 self.state.artifacts["delivery_note"] = f"Solution delivered after {approval_round} rounds. QA issues remain — manual review recommended."
                                 break
+                            elif approval_round > getattr(self.escalation_manager, "max_rounds", 8):
+                                self._abandon_attempt(
+                                    "QA/Security still failing at the rework ceiling",
+                                    approval_round,
+                                    str(self.state.artifacts.get("qa_validation", ""))[:300],
+                                )
+                                break
                             else:
-                                # Never stop: rework and continue
-                                console.warning(f"QA/Security failed in round {approval_round} (at previous limit). Reworking — never giving up...")
+                                console.warning(f"QA/Security failed in round {approval_round}. Reworking...")
                                 project_dir = self.state.artifacts.get("project_name", self.output_dir)
                                 qa_feedback = self.state.artifacts.get("qa_validation", {})
                                 qa_report = self.state.artifacts.get("qa_report", {})
@@ -1582,6 +1616,14 @@ class CompanyWorkflow:
                     )
                     console.info(f"Escalation decision: {action.value}")
 
+                    if action == EscalationAction.ABANDON:
+                        self._abandon_attempt(
+                            "CEO rejection budget exhausted",
+                            approval_round,
+                            str(rejection_reasoning)[:300],
+                        )
+                        break
+
                     if action == EscalationAction.DEVELOPER_FIX:
                         console.warning(f"CEO rejected in round {approval_round}. Developer addressing feedback...")
                         project_dir = self.state.artifacts.get("project_name", self.output_dir)
@@ -1716,7 +1758,8 @@ class CompanyWorkflow:
                 else:
                     # Escalation disabled: use legacy behavior
                     has_limit = max_approval_rounds > 0
-                    at_limit = has_limit and approval_round >= max_approval_rounds
+                    at_limit = ((has_limit and approval_round >= max_approval_rounds)
+                                or approval_round > getattr(self.escalation_manager, "max_rounds", 8))
                     if not at_limit:
                         console.warning(f"CEO rejected in round {approval_round}. Sending feedback to Developer...")
                         project_dir = self.state.artifacts.get("project_name", self.output_dir)
@@ -1740,9 +1783,15 @@ class CompanyWorkflow:
                             self.state.artifacts["partial_delivery"] = True
                             self.state.artifacts["delivery_note"] = f"Solution delivered after {approval_round} CEO rejections. Last feedback: {rejection_reasoning}"
                             break
+                        elif approval_round > getattr(self.escalation_manager, "max_rounds", 8):
+                            self._abandon_attempt(
+                                "CEO still rejecting at the rework ceiling",
+                                approval_round,
+                                str(rejection_reasoning)[:300],
+                            )
+                            break
                         else:
-                            # Never stop: rework and continue
-                            console.warning(f"CEO rejected in round {approval_round} (at previous limit). Reworking — never giving up...")
+                            console.warning(f"CEO rejected in round {approval_round}. Reworking...")
                             project_dir = self.state.artifacts.get("project_name", self.output_dir)
                             execution_results = self.state.artifacts.get("execution_results", {})
                             ceo_fix_task = {
@@ -1759,6 +1808,14 @@ class CompanyWorkflow:
                             console.success(f"Developer applied CEO feedback fixes (round {approval_round})")
                             continue
 
+            self.state.artifacts["outcome_metrics"] = {
+                "approval_rounds": approval_round,
+                "rework_rounds": dev_fix_count,
+                "delivered": self.state.phase == WorkflowPhase.COMPLETED,
+                "partial": self.state.artifacts.get("partial_delivery", False),
+                "abandoned": "abandonment" in self.state.artifacts,
+                "round_cap": getattr(self.escalation_manager, "max_rounds", 8),
+            }
             self.state.completed_at = datetime.now()
 
             # Phase 9: Retrospective (runs after delivery or failure)
@@ -2251,6 +2308,16 @@ class CompanyWorkflow:
                 console.info(f"  {name}: score={kpi_data['score']:.1f}, "
                              f"approval={kpi_data['approval_rate']:.0%}")
 
+        # Metrics pointer: early returns (no problem, aborts, KeyboardInterrupt)
+        # skip the loop-end metrics block, so make sure every run carries them.
+        self.state.artifacts.setdefault("outcome_metrics", {
+            "approval_rounds": None,
+            "rework_rounds": None,
+            "delivered": self.state.phase == WorkflowPhase.COMPLETED,
+            "partial": self.state.artifacts.get("partial_delivery", False),
+            "abandoned": "abandonment" in self.state.artifacts,
+            "round_cap": getattr(self.escalation_manager, "max_rounds", 8),
+        })
         return {
             "status": self.state.phase.value,
             "problem": self.state.current_problem.to_dict() if self.state.current_problem else None,

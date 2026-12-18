@@ -92,8 +92,8 @@ class TestEscalationManager:
         assert action == EscalationAction.TEAM_BRAINSTORM
 
     def test_strategy_cycle_wraps(self):
-        """After round 11, the cycle wraps back to the beginning."""
-        mgr = EscalationManager()
+        """Within the budget, the cycle wraps back to the beginning."""
+        mgr = EscalationManager(max_rounds=20)  # cap raised so wrap is reachable
         action_1 = mgr.should_escalate(round=1, qa_verdict="failed", dev_fix_count=0, failure_history=["e1"])
         action_12 = mgr.should_escalate(round=12, qa_verdict="failed", dev_fix_count=3, failure_history=["e2"])
         assert action_1 == action_12  # Both are DEVELOPER_FIX
@@ -115,8 +115,8 @@ class TestEscalationManager:
         assert len(mgr.strategy_memory.tried_approaches) > 0
 
 
-class TestEscalationNeverGivesUp:
-    """The escalation system must never return a hard stop."""
+class TestEscalationAlwaysReturnsAction:
+    """The manager always returns an action; past the budget that is ABANDON."""
 
     def test_no_hard_stop_in_cycle(self):
         """All actions in the strategy cycle must be valid escalation actions."""

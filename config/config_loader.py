@@ -23,8 +23,9 @@ class WorkflowConfig:
     """Configuration for the workflow."""
     auto_discover: bool = True
     max_research_sources: int = 5
-    enable_meetings: bool = True
+    enable_meetings: bool = False
     enable_learning: bool = True
+    enable_debate: bool = False
     interactive_approval: bool = False
     token_budget: Optional[int] = None
     enhance_dir: str = ""
@@ -162,7 +163,8 @@ class ConfigLoader:
             wf = data["workflow"]
             self.config.workflow.auto_discover = wf.get("auto_discover", True)
             self.config.workflow.max_research_sources = wf.get("max_research_sources", 5)
-            self.config.workflow.enable_meetings = wf.get("enable_meetings", True)
+            self.config.workflow.enable_meetings = wf.get("enable_meetings", False)
+            self.config.workflow.enable_debate = wf.get("enable_debate", False)
             self.config.workflow.enable_learning = wf.get("enable_learning", True)
             self.config.workflow.interactive_approval = wf.get("interactive_approval", False)
             self.config.workflow.token_budget = wf.get("token_budget", None)
@@ -256,7 +258,8 @@ class ConfigLoader:
             "workflow": {
                 "auto_discover": True,
                 "max_research_sources": 5,
-                "enable_meetings": True,
+                "enable_meetings": False,
+                "enable_debate": False,
                 "enable_learning": True,
                 "interactive_approval": False,
                 "token_budget": None,

@@ -84,7 +84,9 @@ async def _run_technical_design_phase(workflow) -> None:
         f"Requirements: {str(req_output.get('requirements', ''))[:400]}"
     )
     compute = workflow.cto._get_compute_config(design_prompt)
-    if compute["consistency_samples"] >= 5:  # complex task — run debate
+    # Debate is opt-in: it costs a CEO + CTO round-trip on the most expensive
+    # tokens the company spends. Budget belongs on verification, not debate.
+    if getattr(workflow, "enable_debate", False) and compute["consistency_samples"] >= 5:  # complex task — run debate
         try:
             from collaboration.debate import DebateOrchestrator
             debate = DebateOrchestrator(max_rounds=2)

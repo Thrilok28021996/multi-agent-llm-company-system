@@ -1,16 +1,17 @@
 """Escalation manager for the company workflow.
 
 Controls escalation logic when QA failures and CEO rejections occur.
-Uses a strategy rotation system that NEVER gives up — it cycles through
-increasingly creative approaches until the problem is solved.
+Uses a strategy rotation ladder. Past ``max_rounds`` (default 8) the
+budget is exhausted and the manager returns ABANDON — the terminal
+rung: stop reworking this problem in this run and reallocate.
 
     Rounds 1-3:  Developer fixes the code (DEVELOPER_FIX)
     Round  4:    Break problem into sub-problems (DECOMPOSE_PROBLEM)
     Round  5:    CTO redesigns the technical approach (CTO_REDESIGN)
     Round  6:    PM re-scopes the requirements (PM_RESCOPE)
-    Round  7:    All agents brainstorm solutions (TEAM_BRAINSTORM)
-    Round  8:    Try a completely different approach (PIVOT_APPROACH)
-    Round  9+:   Cycle back to DEVELOPER_FIX with accumulated context
+    Round  7:    Try a smaller scope (SIMPLIFY)
+    Round  8:    All agents brainstorm solutions (TEAM_BRAINSTORM)
+    Round 9+:   ABANDON — rework budget exhausted
 
 This module is pure deterministic logic -- no LLM calls, no I/O.
 It is imported and called by ``workflow.py`` to decide the next action
@@ -31,7 +32,8 @@ import random
 class EscalationAction(Enum):
     """Action to take after a QA failure or CEO rejection.
 
-    HARD_STOP is removed — the system never gives up.
+    ABANDON is the terminal rung: the escalation budget ran out and the
+    system recommends killing the attempt instead of reworking forever.
     """
 
     DEVELOPER_FIX = "developer_fix"
@@ -43,6 +45,13 @@ class EscalationAction(Enum):
     FRESH_START = "fresh_start"
     SIMPLIFY = "simplify"
     ALTERNATIVE_STACK = "alternative_stack"
+    ABANDON = "abandon"
+
+
+# Hard ceiling on rework rounds before the ladder's terminal rung fires.
+# A portfolio that cannot say "this is not worth solving" is a sunk-cost
+# machine; this constant is the kill switch.
+MAX_REWORK_ROUNDS = 8
 
 
 # ---------------------------------------------------------------------------
@@ -153,7 +162,8 @@ class EscalationRecord:
 # Escalation manager
 # ---------------------------------------------------------------------------
 
-# The full strategy cycle. After round 11, it wraps back to the beginning
+# The full strategy cycle (usable when max_rounds is raised past its 11 rounds).
+# At the default cap (8) the terminal ABANDON fires first.
 # with fresh context from StrategyMemory.
 _STRATEGY_CYCLE = [
     EscalationAction.DEVELOPER_FIX,      # Rounds 1, 12, 23, ...
@@ -173,27 +183,29 @@ _STRATEGY_CYCLE = [
 class EscalationManager:
     """Decides the appropriate recovery action based on workflow history.
 
-    The manager never triggers a hard stop. Instead, it cycles through
-    increasingly creative strategies. The only stop conditions are:
-    - Time limit (user-configurable, checked by workflow.py)
-    - Token budget (checked by workflow.py)
-    - User abort
+    Past ``max_rounds`` the manager returns ABANDON — the terminal rung.
+    Within budget it cycles through increasingly creative strategies.
+    Other stop conditions: time limit and token budget (checked by
+    workflow.py), and user abort.
 
     Class-level constants control the thresholds:
 
     * ``MAX_DEVELOPER_RETRIES`` -- how many rounds the developer gets to fix
       issues before the problem is escalated upward.
-    * ``MAX_TOTAL_ROUNDS`` -- soft budget for display purposes only
-      (the system warns but does NOT stop).
+    * ``MAX_TOTAL_ROUNDS`` -- display sentinel only; the real stop is
+      ``max_rounds`` -> ABANDON.
     """
 
     MAX_DEVELOPER_RETRIES: int = 3
-    MAX_TOTAL_ROUNDS: int = 999  # Soft limit — never enforced as a stop
+    MAX_TOTAL_ROUNDS: int = 999  # Display sentinel; the real stop is max_rounds -> ABANDON
 
     # Number of identical QA feedback hashes that trigger strategy rotation.
     _REPEATED_FAILURE_THRESHOLD: int = 3
 
-    def __init__(self) -> None:
+    def __init__(self, max_rounds: int = MAX_REWORK_ROUNDS) -> None:
+        if max_rounds < 1:
+            raise ValueError(f"max_rounds must be >= 1, got {max_rounds}")
+        self.max_rounds = max_rounds
         self._history: List[EscalationRecord] = []
         self.strategy_memory = StrategyMemory()
 
@@ -210,11 +222,14 @@ class EscalationManager:
     ) -> EscalationAction:
         """Return the next action the workflow should take.
 
-        The system NEVER returns a hard stop. Instead:
+        Past ``self.max_rounds`` the escalation budget is exhausted and
+        ABANDON (the terminal rung) is returned: recommend killing the
+        attempt instead of reworking forever.
+
+        Within budget:
         - If repeated failures are detected, it skips to the next
           strategy in the cycle (avoiding the strategy that's stuck).
-        - After round 8, it cycles back to round 1 with accumulated
-          context from StrategyMemory.
+        - Otherwise it cycles through strategy list.
 
         Args:
             round: Current approval-loop round (1-indexed).
@@ -225,6 +240,16 @@ class EscalationManager:
         Returns:
             The ``EscalationAction`` indicating what to do next.
         """
+        if round > self.max_rounds:
+            self._record(round, EscalationAction.ABANDON, qa_verdict,
+                         dev_fix_count, repeated=False)
+            self.strategy_memory.record_attempt(
+                approach=EscalationAction.ABANDON.value,
+                round=round,
+                outcome="abandoned",
+                feedback=failure_history[-1] if failure_history else "",
+            )
+            return EscalationAction.ABANDON
 
         # If the same failure keeps repeating, skip ahead in the cycle
         if self.detect_repeated_failures(failure_history):

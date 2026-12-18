@@ -17,11 +17,6 @@ async def _run_retrospective_phase(workflow) -> None:
     workflow.state.phase = WorkflowPhase.RETROSPECTIVE
     workflow.structured_logger.info("Retrospective phase started")
 
-    if not workflow.enable_meetings:
-        console.info("Meetings disabled — skipping retrospective")
-        workflow.state.artifacts["retrospective"] = {"decision": "skipped", "meetings_disabled": True}
-        return
-
     # Gather workflow summary for context
     status = workflow.state.phase.value
     duration = None
