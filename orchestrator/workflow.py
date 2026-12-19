@@ -2261,7 +2261,15 @@ class CompanyWorkflow:
     # ============================================================
 
     def _persist_result(self, result: Dict[str, Any]) -> None:
-        """Persist workflow result to history and the portfolio ledger."""
+        """Persist workflow result to history and the portfolio ledger.
+
+        History is written atomically under a file lock; if the lock
+        cannot be taken the write is attempted once unlocked so a lock
+        failure never loses the in-memory result. A portfolio record is
+        added only when the history write succeeded.
+        """
+        import os
+        import tempfile
         from utils.file_lock import file_lock
 
         results_file = Path(self.data_dir) / "results" / "workflow_history.json"
@@ -2282,7 +2290,7 @@ class CompanyWorkflow:
             "cost_summary": result.get("artifacts", {}).get("cost_summary", {}),
         }
 
-        with file_lock(results_file, exclusive=True, timeout=10.0):
+        def _write_history() -> None:
             history = []
             if results_file.exists():
                 try:
@@ -2292,17 +2300,36 @@ class CompanyWorkflow:
                     console.warning(f"Could not load workflow history: {e}")
             entry["id"] = len(history) + 1
             history.append(entry)
+            fd, tmp = tempfile.mkstemp(dir=str(results_file.parent),
+                                        prefix=results_file.name + ".", suffix=".tmp")
             try:
-                with open(results_file, "w") as f:
+                with os.fdopen(fd, "w") as f:
                     json.dump(history, f, indent=2)
-            except OSError as e:
+                os.replace(tmp, results_file)
+            except BaseException:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+                raise
+
+        history_written = False
+        try:
+            with file_lock(results_file, exclusive=True, timeout=10.0):
+                _write_history()
+            history_written = True
+        except Exception as lock_err:
+            console.warning(f"Locked history write failed ({lock_err}); retrying unlocked")
+            try:
+                _write_history()
+                history_written = True
+            except Exception as e:
                 console.warning(f"Could not write workflow history: {e}")
 
-        try:
-            from orchestrator.portfolio import record_run
-            record_run(self.data_dir, entry)
-        except Exception as e:
-            console.warning(f"Could not record portfolio outcome: {e}")
+        if history_written:
+            try:
+                from orchestrator.portfolio import record_run
+                record_run(self.data_dir, entry)
+            except Exception as e:
+                console.warning(f"Could not record portfolio outcome: {e}")
 
     def _get_workflow_result(self) -> Dict[str, Any]:
         """Get the complete workflow result."""

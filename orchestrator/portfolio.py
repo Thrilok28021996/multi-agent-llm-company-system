@@ -18,12 +18,16 @@ The ledger is a JSON file at ``<data_dir>/results/portfolio.json``.
 """
 
 import json
+import os
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
+from utils.file_lock import file_lock
+
 SCHEMA_VERSION = 1
 VALID_SIGNALS = ("ok", "reverted", "regression")
-_DEAD_STATUSES = ("abandoned", "reverted")
+_DEAD_STATUSES = ("abandoned", "reverted", "regression")
 
 
 def portfolio_path(data_dir: str) -> Path:
@@ -32,8 +36,15 @@ def portfolio_path(data_dir: str) -> Path:
 
 
 def load_portfolio(data_dir: str) -> Dict[str, Any]:
-    """Load the portfolio ledger; a missing or corrupt file is an empty ledger."""
+    """Load the portfolio ledger.
+
+    A missing file is an empty ledger. A corrupt file is moved aside to
+    ``portfolio.json.corrupt`` (never silently wiped) and an empty ledger
+    is returned.
+    """
     path = portfolio_path(data_dir)
+    if not path.exists():
+        return {"version": SCHEMA_VERSION, "records": []}
     try:
         with open(path) as f:
             data = json.load(f)
@@ -41,14 +52,29 @@ def load_portfolio(data_dir: str) -> Dict[str, Any]:
             return data
     except (OSError, ValueError):
         pass
+    try:
+        path.replace(path.with_name(path.name + ".corrupt"))
+    except OSError:
+        pass
     return {"version": SCHEMA_VERSION, "records": []}
 
 
-def _save_portfolio(data_dir: str, data: Dict[str, Any]) -> None:
-    path = portfolio_path(data_dir)
+def _atomic_write_portfolio(path: Path, data: Dict[str, Any]) -> None:
+    """Write the ledger atomically (temp file + rename)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as f:
-        json.dump(data, f, indent=2)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=path.name + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(data, f, indent=2)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def _save_portfolio(data_dir: str, data: Dict[str, Any]) -> None:
+    _atomic_write_portfolio(portfolio_path(data_dir), data)
 
 
 def _cost_of(entry: Dict[str, Any]) -> float:
@@ -64,31 +90,51 @@ def _cost_of(entry: Dict[str, Any]) -> float:
 def record_run(data_dir: str, history_entry: Dict[str, Any]) -> Dict[str, Any]:
     """Append a workflow run's outcome to the portfolio ledger.
 
+    Runs under the portfolio file lock with an atomic write, so two
+    concurrent runs cannot lose each other's record or reuse ids.
+
     Returns the recorded portfolio record.
     """
-    data = load_portfolio(data_dir)
+    path = portfolio_path(data_dir)
+    path.parent.mkdir(parents=True, exist_ok=True)
     metrics = history_entry.get("outcome_metrics") or {}
-    record = {
-        "id": len(data["records"]) + 1,
-        "history_id": history_entry.get("id"),
-        "problem": history_entry.get("problem", ""),
-        "status": history_entry.get("status"),
-        "delivered": bool(metrics.get("delivered")),
-        "abandoned": bool(metrics.get("abandoned")),
-        "partial": bool(metrics.get("partial")),
-        "cost": _cost_of(history_entry),
-        "outcome_metrics": metrics,
-        "signals": [],
-        "latest_signal": None,
-    }
-    data["records"].append(record)
-    _save_portfolio(data_dir, data)
+    with file_lock(path, exclusive=True, timeout=10.0):
+        data = load_portfolio(data_dir)
+        next_id = max([int(r.get("id", 0) or 0) for r in data["records"]] + [0]) + 1
+        record = {
+            "id": next_id,
+            "history_id": history_entry.get("id"),
+            "problem": history_entry.get("problem", ""),
+            "status": history_entry.get("status"),
+            "delivered": bool(metrics.get("delivered")),
+            "abandoned": bool(metrics.get("abandoned")),
+            "partial": bool(metrics.get("partial")),
+            "cost": _cost_of(history_entry),
+            "outcome_metrics": metrics,
+            "signals": [],
+            "latest_signal": None,
+        }
+        data["records"].append(record)
+        _save_portfolio(data_dir, data)
     return record
 
 
+def _norm_text(text: Any) -> str:
+    """Normalize problem text for candidate/ledger matching."""
+    return " ".join(str(text or "").lower().split())
+
+
 def _find_record(data, ref) -> Optional[Dict[str, Any]]:
+    if ref is None:
+        raise LookupError("empty reference")
+    if isinstance(ref, str) and not ref.strip():
+        raise LookupError("empty reference")
+    ref_norm = _norm_text(ref)
     for rec in reversed(data["records"]):
-        if ref in (rec.get("id"), rec.get("history_id"), rec.get("problem")):
+        if ref == rec.get("id") or ref == rec.get("history_id"):
+            return rec
+        problem = rec.get("problem")
+        if problem is not None and _norm_text(problem) == ref_norm:
             return rec
     return None
 
@@ -107,13 +153,17 @@ def record_signal(data_dir: str, ref: Any, signal: str, note: str = "") -> Dict[
     """
     if signal not in VALID_SIGNALS:
         raise ValueError(f"invalid delivery signal: {signal!r} (expected one of {VALID_SIGNALS})")
-    data = load_portfolio(data_dir)
-    record = _find_record(data, ref)
-    if record is None:
-        raise LookupError(f"no portfolio record matches {ref!r}")
-    record["signals"].append({"signal": signal, "note": str(note)[:500]})
-    record["latest_signal"] = signal
-    _save_portfolio(data_dir, data)
+    path = portfolio_path(data_dir)
+    with file_lock(path, exclusive=True, timeout=10.0):
+        data = load_portfolio(data_dir)
+        record = _find_record(data, ref)
+        if record is None:
+            raise LookupError(f"no portfolio record matches {ref!r}")
+        if not record.get("delivered"):
+            raise ValueError("signals apply to delivered runs only")
+        record["signals"].append({"signal": signal, "note": str(note)[:500]})
+        record["latest_signal"] = signal
+        _save_portfolio(data_dir, data)
     return record
 
 
@@ -139,7 +189,9 @@ def portfolio_summary(data_dir: str) -> Dict[str, Any]:
 def _latest_status_by_problem(records: Iterable[Dict[str, Any]]) -> Dict[str, str]:
     latest: Dict[str, str] = {}
     for rec in records:
-        problem = rec.get("problem", "")
+        problem = _norm_text(rec.get("problem", ""))
+        if not problem:
+            continue
         if rec.get("delivered"):
             latest[problem] = rec.get("latest_signal") or "delivered"
         elif rec.get("abandoned"):
@@ -163,7 +215,11 @@ def rank_candidates(candidates: List[Any], data_dir: str) -> List[Any]:
     latest = _latest_status_by_problem(load_portfolio(data_dir)["records"])
     untried, proven = [], []
     for candidate in candidates:
-        status = latest.get(_candidate_description(candidate))
+        desc = _norm_text(_candidate_description(candidate))
+        if not desc:
+            untried.append(candidate)  # unidentifiable -> never tried
+            continue
+        status = latest.get(desc)
         if status in _DEAD_STATUSES:
             continue
         if status is None:

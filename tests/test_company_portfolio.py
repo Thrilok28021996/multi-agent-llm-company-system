@@ -126,3 +126,97 @@ class TestPhaseOwnerGuard:
             assert f'record_phase_owner(workflow, "{phase}")' in src, filename
         q = (REPO / "orchestrator" / "phases" / "quality.py").read_text()
         assert 'record_phase_owner(workflow, "security")' in q
+
+
+class TestReviewHardening:
+    def _run(self, tmp_path, problem="problem A", delivered=True, abandoned=False):
+        return record_run(str(tmp_path), {
+            "id": 1, "status": "completed", "problem": problem,
+            "outcome_metrics": {"delivered": delivered, "abandoned": abandoned},
+            "cost_summary": {"total_cost": 0.01},
+        })
+
+    def test_signal_requires_delivered_run(self, tmp_path):
+        self._run(tmp_path, problem="bad", delivered=False, abandoned=True)
+        with pytest.raises(ValueError):
+            record_signal(str(tmp_path), "bad", "reverted")
+
+    def test_signal_empty_ref_raises(self, tmp_path):
+        self._run(tmp_path)
+        with pytest.raises(LookupError):
+            record_signal(str(tmp_path), "", "ok")
+        with pytest.raises(LookupError):
+            record_signal(str(tmp_path), None, "ok")
+
+    def test_regression_counts_as_dead_candidate(self, tmp_path):
+        self._run(tmp_path, problem="E")
+        record_signal(str(tmp_path), "E", "regression")
+        ranked = rank_candidates([{"description": "E"}, {"description": "F"}], str(tmp_path))
+        assert [c["description"] for c in ranked] == ["F"]
+
+    def test_near_miss_description_does_not_match(self, tmp_path):
+        self._run(tmp_path, problem="Build a CLI todo app")
+        record_signal(str(tmp_path), "build  A CLI todo app", "ok")  # normalized match
+        ranked = rank_candidates(
+            [{"description": "Build a CLI todo app"}, {"description": "Unrelated"}], str(tmp_path))
+        assert [c["description"] for c in ranked][0] == "Unrelated"
+
+    def test_corrupt_ledger_is_moved_aside(self, tmp_path):
+        path = portfolio_path(str(tmp_path))
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{not json")
+        assert load_portfolio(str(tmp_path))["records"] == []
+        assert path.with_name(path.name + ".corrupt").exists()
+
+    def test_ids_do_not_reuse_after_delete(self, tmp_path):
+        self._run(tmp_path, problem="A")
+        p = portfolio_path(str(tmp_path))
+        data = json.loads(p.read_text())
+        data["records"][0]["id"] = 7
+        p.write_text(json.dumps(data))
+        rec = self._run(tmp_path, problem="B")
+        assert rec["id"] == 8
+
+    def test_persist_uses_file_lock_and_atomic_write(self, tmp_path, monkeypatch):
+        import importlib
+        fl = importlib.import_module("utils.file_lock")
+        called = []
+        real = fl.file_lock
+
+        def spy(path, *a, **k):
+            called.append(Path(path))
+            return real(path, *a, **k)
+        monkeypatch.setattr(fl, "file_lock", spy)
+
+        wf = CompanyWorkflow.__new__(CompanyWorkflow)
+        wf.data_dir = str(tmp_path)
+        wf._persist_result({
+            "status": "completed", "problem": {"description": "p", "domain": "d"},
+            "started_at": None, "completed_at": None, "duration_seconds": 1.0,
+            "decisions": [], "artifacts": {"outcome_metrics": {"delivered": True},
+                                           "cost_summary": {"total_cost": 0.1}},
+        })
+        assert any("workflow_history.json" in str(p) for p in called)
+        assert not list((tmp_path / "results").glob("*.tmp"))
+
+    def test_lock_failure_falls_back_to_unlocked_write(self, tmp_path, monkeypatch):
+        import importlib
+        fl = importlib.import_module("utils.file_lock")
+        monkeypatch.setattr(fl, "file_lock", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("lock busy")))
+        wf = CompanyWorkflow.__new__(CompanyWorkflow)
+        wf.data_dir = str(tmp_path)
+        wf._persist_result({
+            "status": "completed", "problem": {"description": "p", "domain": "d"},
+            "started_at": None, "completed_at": None, "duration_seconds": 1.0,
+            "decisions": [], "artifacts": {"outcome_metrics": {"delivered": True}},
+        })
+        hist = json.loads((tmp_path / "results" / "workflow_history.json").read_text())
+        assert len(hist) == 1
+
+    def test_qa_no_problem_records_no_owner(self):
+        from orchestrator.phases.quality import _run_qa_phase
+        from tests.test_workflow_phases import make_workflow
+        import asyncio
+        wf = make_workflow()
+        assert asyncio.run(_run_qa_phase(wf)) is False
+        assert "phase_owners" not in wf.state.artifacts

@@ -794,12 +794,48 @@ Generated code: current directory (override with --output-dir or --target)
         help="Generate a first-draft scaffold (e.g., --scaffold 'FastAPI CRUD app for todos'). Skips research/discovery and goes straight to PM -> CTO -> Developer pipeline."
     )
 
+    parser.add_argument(
+        "--portfolio",
+        action="store_true",
+        help="Show the portfolio ledger summary (runs, delivered, abandoned, revert rate, cost)"
+    )
+    parser.add_argument(
+        "--signal",
+        nargs=2,
+        metavar=("REF", "SIGNAL"),
+        help="Record post-delivery truth: REF = portfolio id, history id, or problem text; SIGNAL = ok|reverted|regression"
+    )
+    parser.add_argument(
+        "--signal-note",
+        default="",
+        help="Optional note stored with --signal"
+    )
+
     args = parser.parse_args()
 
     # Handle generate-config first
     if args.generate_config:
         loader = ConfigLoader()
         loader.save_default_config("config.yaml")
+        return
+
+    # Handle --portfolio (cross-run ledger summary)
+    if getattr(args, "portfolio", False):
+        from orchestrator.portfolio import portfolio_summary
+        print(json.dumps(portfolio_summary(str(get_data_dir())), indent=2))
+        return
+
+    # Handle --signal (post-delivery truth)
+    if getattr(args, "signal", None):
+        from orchestrator.portfolio import record_signal
+        ref_text, signal = args.signal
+        ref = int(ref_text) if str(ref_text).lstrip("-").isdigit() else ref_text
+        try:
+            rec = record_signal(str(get_data_dir()), ref, signal, getattr(args, "signal_note", "") or "")
+        except (ValueError, LookupError) as e:
+            print(f"Error: {e}")
+            sys.exit(1)
+        print(f"Recorded signal '{signal}' on portfolio record #{rec['id']}: {rec['problem']}")
         return
 
     # Handle list-solutions
