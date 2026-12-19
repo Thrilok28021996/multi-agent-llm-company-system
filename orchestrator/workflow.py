@@ -2297,7 +2297,12 @@ class CompanyWorkflow:
                     with open(results_file) as f:
                         history = json.load(f)
                 except Exception as e:
-                    console.warning(f"Could not load workflow history: {e}")
+                    console.warning(f"Could not load workflow history ({e}); quarantining it")
+                    try:
+                        results_file.replace(results_file.with_name(results_file.name + ".corrupt"))
+                    except OSError:
+                        pass
+                    history = []
             entry["id"] = len(history) + 1
             history.append(entry)
             fd, tmp = tempfile.mkstemp(dir=str(results_file.parent),
@@ -2305,6 +2310,8 @@ class CompanyWorkflow:
             try:
                 with os.fdopen(fd, "w") as f:
                     json.dump(history, f, indent=2)
+                    f.flush()
+                    os.fsync(f.fileno())
                 os.replace(tmp, results_file)
             except BaseException:
                 if os.path.exists(tmp):
@@ -2317,12 +2324,11 @@ class CompanyWorkflow:
                 _write_history()
             history_written = True
         except Exception as lock_err:
-            console.warning(f"Locked history write failed ({lock_err}); retrying unlocked")
-            try:
-                _write_history()
-                history_written = True
-            except Exception as e:
-                console.warning(f"Could not write workflow history: {e}")
+            # Never write unlocked: another run may hold the lock because it
+            # is writing the same file, and an unlocked replace would clobber
+            # its entry. Skip persistence loudly instead of corrupting it.
+            console.warning(f"Could not persist workflow history ({lock_err}); "
+                            "lock unavailable — result returned but not persisted")
 
         if history_written:
             try:

@@ -66,6 +66,8 @@ def _atomic_write_portfolio(path: Path, data: Dict[str, Any]) -> None:
     try:
         with os.fdopen(fd, "w") as f:
             json.dump(data, f, indent=2)
+            f.flush()
+            os.fsync(f.fileno())
         os.replace(tmp, path)
     except BaseException:
         if os.path.exists(tmp):

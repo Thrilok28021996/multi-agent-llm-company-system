@@ -154,7 +154,7 @@ class TestReviewHardening:
         ranked = rank_candidates([{"description": "E"}, {"description": "F"}], str(tmp_path))
         assert [c["description"] for c in ranked] == ["F"]
 
-    def test_near_miss_description_does_not_match(self, tmp_path):
+    def test_normalized_description_matches_and_untried_first(self, tmp_path):
         self._run(tmp_path, problem="Build a CLI todo app")
         record_signal(str(tmp_path), "build  A CLI todo app", "ok")  # normalized match
         ranked = rank_candidates(
@@ -199,7 +199,7 @@ class TestReviewHardening:
         assert any("workflow_history.json" in str(p) for p in called)
         assert not list((tmp_path / "results").glob("*.tmp"))
 
-    def test_lock_failure_falls_back_to_unlocked_write(self, tmp_path, monkeypatch):
+    def test_lock_failure_skips_history_without_crashing(self, tmp_path, monkeypatch):
         import importlib
         fl = importlib.import_module("utils.file_lock")
         monkeypatch.setattr(fl, "file_lock", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("lock busy")))
@@ -210,8 +210,25 @@ class TestReviewHardening:
             "started_at": None, "completed_at": None, "duration_seconds": 1.0,
             "decisions": [], "artifacts": {"outcome_metrics": {"delivered": True}},
         })
-        hist = json.loads((tmp_path / "results" / "workflow_history.json").read_text())
-        assert len(hist) == 1
+        # No unlocked write: losing this run beats clobbering another run's entry.
+        assert not (tmp_path / "results" / "workflow_history.json").exists()
+        assert not (tmp_path / "results" / "portfolio.json").exists()
+
+    def test_portfolio_record_takes_the_lock(self, tmp_path, monkeypatch):
+        import orchestrator.portfolio as portfolio_mod
+        called = []
+        real = portfolio_mod.file_lock
+
+        def spy(path, *a, **k):
+            called.append(Path(path))
+            return real(path, *a, **k)
+        monkeypatch.setattr(portfolio_mod, "file_lock", spy)
+        rec = record_run(str(tmp_path), {
+            "id": 1, "status": "completed", "problem": "p",
+            "outcome_metrics": {"delivered": True}, "cost_summary": {"total_cost": 0.1}})
+        record_signal(str(tmp_path), rec["id"], "ok")
+        assert any(p.name == "portfolio.json" for p in called)
+        assert sum(1 for p in called if p.name == "portfolio.json") == 2
 
     def test_qa_no_problem_records_no_owner(self):
         from orchestrator.phases.quality import _run_qa_phase

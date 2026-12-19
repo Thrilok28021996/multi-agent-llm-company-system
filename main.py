@@ -832,7 +832,7 @@ Generated code: current directory (override with --output-dir or --target)
         ref = int(ref_text) if str(ref_text).lstrip("-").isdigit() else ref_text
         try:
             rec = record_signal(str(get_data_dir()), ref, signal, getattr(args, "signal_note", "") or "")
-        except (ValueError, LookupError) as e:
+        except Exception as e:
             print(f"Error: {e}")
             sys.exit(1)
         print(f"Recorded signal '{signal}' on portfolio record #{rec['id']}: {rec['problem']}")
