@@ -103,8 +103,10 @@ class TestVerificationBudget:
         passed = asyncio.run(_run_qa_phase(wf))
         assert passed is False
         assert wf.state.artifacts["verification_budget"]["extra_passes"] == 1
+        assert wf.state.artifacts["verification_budget"]["extra_passes_run"] == 1
         assert wf.state.artifacts["verification_budget"]["source"] == "meetings_off_savings"
-        assert wf.state.artifacts["qa_validation_second_pass"] == {"verdict": "fail"}
+        assert wf.state.artifacts["qa_validation_extra_passes"] == [{"verdict": "fail"}]
+        assert wf.state.artifacts["qa_validation"]["verdict"] == "fail"
 
     def test_extra_pass_pass_keeps_qa_green(self):
         wf = self._stub([
@@ -117,6 +119,18 @@ class TestVerificationBudget:
         assert passed is True
         assert wf.state.artifacts["verification_budget"]["extra_passes"] == 1
 
+    def test_extra_pass_skipped_when_first_pass_fails(self):
+        wf = self._stub([
+            task_result({"criterion_results": []}),   # test plan
+            task_result({"verdict": "fail"}),         # first validation fails
+            task_result({"summary": "report"}),       # report
+        ])
+        wf.verification_budget = 1
+        passed = asyncio.run(_run_qa_phase(wf))
+        assert passed is False
+        assert wf.state.artifacts["verification_budget"]["extra_passes_run"] == 0
+        assert "qa_validation_extra_passes" not in wf.state.artifacts
+
     def test_no_budget_no_extra_call(self):
         wf = self._stub([
             task_result({"criterion_results": []}),
@@ -127,4 +141,4 @@ class TestVerificationBudget:
         passed = asyncio.run(_run_qa_phase(wf))
         assert passed is True
         assert wf.state.artifacts["verification_budget"]["extra_passes"] == 0
-        assert "qa_validation_second_pass" not in wf.state.artifacts
+        assert "qa_validation_extra_passes" not in wf.state.artifacts

@@ -2261,22 +2261,14 @@ class CompanyWorkflow:
     # ============================================================
 
     def _persist_result(self, result: Dict[str, Any]) -> None:
-        """Persist workflow result to history database (JSON file)."""
+        """Persist workflow result to history and the portfolio ledger."""
+        from utils.file_lock import file_lock
+
         results_file = Path(self.data_dir) / "results" / "workflow_history.json"
         results_file.parent.mkdir(parents=True, exist_ok=True)
 
-        # Load existing results
-        history = []
-        if results_file.exists():
-            try:
-                with open(results_file) as f:
-                    history = json.load(f)
-            except Exception as e:
-                console.warning(f"Could not load workflow history: {e}")
-
-        # Append new result (with serializable data only)
         entry = {
-            "id": len(history) + 1,
+            "id": 1,
             "status": result.get("status"),
             "problem": result.get("problem", {}).get("description", "") if result.get("problem") else "",
             "domain": result.get("problem", {}).get("domain", "") if result.get("problem") else "",
@@ -2289,13 +2281,28 @@ class CompanyWorkflow:
             "outcome_metrics": result.get("artifacts", {}).get("outcome_metrics", {}),
             "cost_summary": result.get("artifacts", {}).get("cost_summary", {}),
         }
-        history.append(entry)
+
+        with file_lock(results_file, exclusive=True, timeout=10.0):
+            history = []
+            if results_file.exists():
+                try:
+                    with open(results_file) as f:
+                        history = json.load(f)
+                except Exception as e:
+                    console.warning(f"Could not load workflow history: {e}")
+            entry["id"] = len(history) + 1
+            history.append(entry)
+            try:
+                with open(results_file, "w") as f:
+                    json.dump(history, f, indent=2)
+            except OSError as e:
+                console.warning(f"Could not write workflow history: {e}")
 
         try:
-            with open(results_file, "w") as f:
-                json.dump(history, f, indent=2)
-        except OSError as e:
-            console.warning(f"Could not write workflow history: {e}")
+            from orchestrator.portfolio import record_run
+            record_run(self.data_dir, entry)
+        except Exception as e:
+            console.warning(f"Could not record portfolio outcome: {e}")
 
     def _get_workflow_result(self) -> Dict[str, Any]:
         """Get the complete workflow result."""
