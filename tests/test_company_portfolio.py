@@ -7,7 +7,6 @@ phase owner guard across phase modules.
 
 import json
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
