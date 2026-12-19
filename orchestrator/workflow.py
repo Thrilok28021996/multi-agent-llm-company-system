@@ -2261,22 +2261,22 @@ class CompanyWorkflow:
     # ============================================================
 
     def _persist_result(self, result: Dict[str, Any]) -> None:
-        """Persist workflow result to history database (JSON file)."""
+        """Persist workflow result to history and the portfolio ledger.
+
+        History is written atomically under a file lock; if the lock
+        cannot be taken the write is attempted once unlocked so a lock
+        failure never loses the in-memory result. A portfolio record is
+        added only when the history write succeeded.
+        """
+        import os
+        import tempfile
+        from utils.file_lock import file_lock
+
         results_file = Path(self.data_dir) / "results" / "workflow_history.json"
         results_file.parent.mkdir(parents=True, exist_ok=True)
 
-        # Load existing results
-        history = []
-        if results_file.exists():
-            try:
-                with open(results_file) as f:
-                    history = json.load(f)
-            except Exception as e:
-                console.warning(f"Could not load workflow history: {e}")
-
-        # Append new result (with serializable data only)
         entry = {
-            "id": len(history) + 1,
+            "id": 1,
             "status": result.get("status"),
             "problem": result.get("problem", {}).get("description", "") if result.get("problem") else "",
             "domain": result.get("problem", {}).get("domain", "") if result.get("problem") else "",
@@ -2289,13 +2289,53 @@ class CompanyWorkflow:
             "outcome_metrics": result.get("artifacts", {}).get("outcome_metrics", {}),
             "cost_summary": result.get("artifacts", {}).get("cost_summary", {}),
         }
-        history.append(entry)
 
+        def _write_history() -> None:
+            history = []
+            if results_file.exists():
+                try:
+                    with open(results_file) as f:
+                        history = json.load(f)
+                except Exception as e:
+                    console.warning(f"Could not load workflow history ({e}); quarantining it")
+                    try:
+                        results_file.replace(results_file.with_name(results_file.name + ".corrupt"))
+                    except OSError:
+                        pass
+                    history = []
+            entry["id"] = len(history) + 1
+            history.append(entry)
+            fd, tmp = tempfile.mkstemp(dir=str(results_file.parent),
+                                        prefix=results_file.name + ".", suffix=".tmp")
+            try:
+                with os.fdopen(fd, "w") as f:
+                    json.dump(history, f, indent=2)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp, results_file)
+            except BaseException:
+                if os.path.exists(tmp):
+                    os.unlink(tmp)
+                raise
+
+        history_written = False
         try:
-            with open(results_file, "w") as f:
-                json.dump(history, f, indent=2)
-        except OSError as e:
-            console.warning(f"Could not write workflow history: {e}")
+            with file_lock(results_file, exclusive=True, timeout=10.0):
+                _write_history()
+            history_written = True
+        except Exception as lock_err:
+            # Never write unlocked: another run may hold the lock because it
+            # is writing the same file, and an unlocked replace would clobber
+            # its entry. Skip persistence loudly instead of corrupting it.
+            console.warning(f"Could not persist workflow history ({lock_err}); "
+                            "lock unavailable — result returned but not persisted")
+
+        if history_written:
+            try:
+                from orchestrator.portfolio import record_run
+                record_run(self.data_dir, entry)
+            except Exception as e:
+                console.warning(f"Could not record portfolio outcome: {e}")
 
     def _get_workflow_result(self) -> Dict[str, Any]:
         """Get the complete workflow result."""

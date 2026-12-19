@@ -20,7 +20,6 @@ from ui.console import console
 async def _run_qa_phase(workflow) -> bool:
     """QA Engineer validates the solution with a review meeting."""
     workflow.state.phase = WorkflowPhase.QA_VALIDATION
-    record_phase_owner(workflow, "qa")
     workflow.structured_logger.info("QA validation phase started")
 
     # Track plan step (step_3 = QA Validation)
@@ -31,6 +30,8 @@ async def _run_qa_phase(workflow) -> bool:
     if not problem:
         console.error("No problem for QA phase")
         return False
+
+    record_phase_owner(workflow, "qa")
 
     implementation = workflow.state.artifacts.get("implementation", {})
     requirements = workflow.state.artifacts.get("requirements", {})
@@ -178,13 +179,19 @@ Code Execution Results: {execution_summary}{confidence_note}{cto_peer_note}
     verdict = str(qa_output.get("verdict") or "fail")
 
     # Verification budget: meetings-off savings fund independent extra passes.
+    first_passed = verdict in ("pass", "pass_with_issues")
     extra_passes = _extra_verification_passes(workflow)
+    # Savings fund confirmation of passing work, not more attempts on
+    # already-failing work (cost must not multiply on bad runs).
+    run_extra = extra_passes if first_passed else 0
     workflow.state.artifacts["verification_budget"] = {
         "extra_passes": extra_passes,
+        "extra_passes_run": run_extra,
         "source": "meetings_off_savings" if extra_passes else "none",
     }
-    if extra_passes > 0:
-        for _ in range(extra_passes):
+    if run_extra > 0:
+        extra_outputs = []
+        for _ in range(run_extra):
             extra_task = dict(validation_task)
             extra_task["review_depth"] = "thorough"
             extra_task["review_depth_instruction"] = (
@@ -195,14 +202,15 @@ Code Execution Results: {execution_summary}{confidence_note}{cto_peer_note}
             extra_task["context_messages"] = []
             extra_result = await workflow.qa_engineer.execute_task(extra_task)
             extra_out = extra_result.output if isinstance(extra_result.output, dict) else {"response": str(extra_result.output)}
+            extra_outputs.append(extra_out)
             extra_verdict = extra_out.get("verdict", "fail")
-            workflow.state.artifacts["qa_validation_second_pass"] = extra_out
-            console.info(f"QA second-pass verdict: {str(extra_verdict).upper()}")
+            console.info(f"QA extra-pass verdict: {str(extra_verdict).upper()}")
             if extra_verdict not in ("pass", "pass_with_issues"):
                 verdict = str(extra_verdict or "fail")
                 # Keep the artifact consistent with the returned verdict.
                 workflow.state.artifacts["qa_validation"] = {**qa_output, "verdict": verdict}
                 break
+        workflow.state.artifacts["qa_validation_extra_passes"] = extra_outputs
 
     if workflow.enable_meetings and review_outcome:
         approvals = sum(1 for v in review_outcome.votes.values() if v == "approve")
