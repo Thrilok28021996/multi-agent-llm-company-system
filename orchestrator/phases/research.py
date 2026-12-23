@@ -77,9 +77,31 @@ async def _run_research_phase(workflow) -> None:
     if len(problems) < before_filter:
         console.info(f"Freshness filter: dropped {before_filter - len(problems)} problems older than {max_age_days} days")
 
-    # Get top problem from the already-filtered list
+    # Portfolio decision: rank candidates by the company's ledger (drop
+    # previously abandoned/reverted problems, prefer never-tried), then
+    # by score within the ranked order.
+    data_dir = getattr(workflow, "data_dir", None)
+    if problems and data_dir:
+        try:
+            from orchestrator.portfolio import rank_candidates
+            ranked_dicts = rank_candidates([p.to_dict() for p in problems], data_dir)
+            order = {}
+            for i, d in enumerate(ranked_dicts):
+                if isinstance(d, dict):
+                    order.setdefault(" ".join(str(d.get("description", "")).lower().split()), i)
+            ranked = [p for p in problems
+                      if " ".join(str(p.description).lower().split()) in order]
+            if ranked:
+                ranked.sort(key=lambda p: (order[" ".join(str(p.description).lower().split())], -p.score))
+                problems = ranked
+            else:
+                console.warning("Portfolio: every candidate was previously abandoned or reverted")
+        except Exception as _rank_err:
+            console.warning(f"Portfolio ranking skipped: {_rank_err}")
+
+    # Get top problem from the ranked/filtered list
     if problems:
-        top_problem = max(problems, key=lambda p: p.score)
+        top_problem = problems[0]
         workflow.state.current_problem = top_problem
         console.show_problem(top_problem.to_dict())
 

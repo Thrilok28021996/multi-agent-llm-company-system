@@ -13,13 +13,14 @@ from ui.console import console
 async def _run_analysis_phase(workflow) -> None:
     """Run the analysis phase with Product Manager and Researcher."""
     workflow.state.phase = WorkflowPhase.ANALYSIS
-    record_phase_owner(workflow, "analysis")
     workflow.structured_logger.info("Analysis phase started")
 
     problem = workflow.state.current_problem
     if not problem:
         console.error("No problem to analyze")
         return
+
+    record_phase_owner(workflow, "analysis")
 
     # Researcher validates problem (tracked by TaskManager)
     console.agent_action("Researcher", "Validating Problem", problem.description)
